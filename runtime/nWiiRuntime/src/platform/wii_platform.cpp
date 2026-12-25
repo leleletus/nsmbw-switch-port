@@ -216,6 +216,10 @@ void WiiPlatform::ios_ioctl_async(CPUContext& ctx) {
   req.out_buf = ctx.gpr[7];
   req.out_size = ctx.gpr[8];
 
+  if (nwii::runtime::valid_callback(callback)) {
+    req.async_cb = callback;
+    req.async_ud = userdata;
+  }
   result = IOSKernel::get().ioctl(ctx, req);
 
   if (result != IPC_NO_REPLY && nwii::runtime::valid_callback(callback)) {

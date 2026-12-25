@@ -12,7 +12,8 @@ Fixed after the first console tests:
 - Black bands on surfaces facing up: the driver clips fractional viewports to whole pixels and lost the top row of the light
   maps. Confirmed fixed on the console.
 - Sustained drops to 40-53 fps: the system's CPU boost lowers the GPU to 306 MHz. `cpu_boost = "auto"` (`config.toml`, `[switch]`)
-  now boosts only while a thread is short of CPU and the GPU is on time. Not yet confirmed on the console.
+  now boosts only while a thread is short of CPU and the GPU is on time. Confirmed on the console (40 minutes of play, 59.1 fps
+  average including loads).
 - The loading bar flickered because the swapchain was recreated at every step.
 
 ## Build

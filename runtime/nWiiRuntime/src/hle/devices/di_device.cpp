@@ -1,7 +1,13 @@
 #include "runtime/devices.h"
 #include "runtime/config.h"
 #include "runtime/virtual_disc.h"
+#include "../../core/s2.h"
+#include <condition_variable>
+#include <cstdlib>
+#include <deque>
 #include <iostream>
+#include <mutex>
+#include <thread>
 #include <vector>
 
 extern void di_read_internal_shared(nwii::runtime::MMU* mmu, uint32_t inbuf, uint32_t outbuf,
@@ -18,6 +24,57 @@ static uint32_t di_phys_to_virt(uint32_t addr) {
             return addr | 0x80000000;
     }
     return addr;
+}
+
+// Disc reads the game asked for without waiting (IOS_IoctlAsync): a thread reads the file straight into the game's memory and
+// queues the callback when it is done, as the drive does. Answered on the game thread they stopped the picture: 3-12 ms for
+// every piece of music, about 0.1 s when a level changes zone. The driver sends one command at a time, so order is kept.
+class DiscThread {
+public:
+    static DiscThread& get() { static DiscThread t; return t; }
+    ~DiscThread() {
+        {
+            std::lock_guard<std::mutex> lk(m_);
+            quit_ = true;
+        }
+        cv_.notify_all();
+        if (th_.joinable()) th_.join();
+    }
+    struct Job { CPUContext* ctx; uint64_t offset; uint32_t length; uint8_t* dst; uint32_t cb, ud; };
+    void push(const Job& j) {
+        std::lock_guard<std::mutex> lk(m_);
+        jobs_.push_back(j);
+        if (!th_.joinable()) th_ = std::thread([this] { run(); });
+        cv_.notify_one();
+    }
+
+private:
+    void run() {
+        std::unique_lock<std::mutex> lk(m_);
+        for (;;) {
+            cv_.wait(lk, [&] { return quit_ || !jobs_.empty(); });
+            if (quit_) return;
+            const Job j = jobs_.front();
+            jobs_.pop_front();
+            lk.unlock();
+            VirtualDisc::get().read(j.offset, j.length, j.dst);
+            j.ctx->queue_callback(j.cb, 1, j.ud);
+            s2::wake_game();
+            lk.lock();
+        }
+    }
+    std::mutex m_;
+    std::condition_variable cv_;
+    std::thread th_;
+    std::deque<Job> jobs_;
+    bool quit_ = false;
+};
+
+// Host address of a buffer that lies whole in the game's RAM, else nullptr.
+static uint8_t* di_ram(MMU& mmu, uint32_t dst, uint32_t length) {
+    uint8_t* a = mmu.fast_ptr(dst);
+    uint8_t* b = mmu.fast_ptr(dst + length - 1);
+    return a && b == a + (length - 1) ? a : nullptr;
 }
 
 class DIDevice : public IDevice {
@@ -84,6 +141,13 @@ public:
                       << " dst=0x" << dst << std::dec << std::endl;
 
             if (dst >= 0x80000000 && dst < 0x94000000 && length > 0 && length < 0x4000000) {
+                // The virtual clock (NWII_REALTIME=0) has to give the same run every time: it keeps answering at once.
+                static const bool threaded = CPUContext::wall_clock_tb() && std::getenv("NWII_ASYNC_DISC_OFF") == nullptr;
+                uint8_t* ram = threaded && req.async_cb && vd.valid() ? di_ram(ctx.mmu, dst, length) : nullptr;
+                if (ram) {
+                    DiscThread::get().push({&ctx, offset, length, ram, req.async_cb, req.async_ud});
+                    return IPC_NO_REPLY;
+                }
                 std::vector<uint8_t> tmp(length);
                 if (vd.valid() && vd.read(offset, length, tmp.data())) {
                     for (uint32_t i = 0; i < length; ++i)

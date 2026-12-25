@@ -32,6 +32,7 @@ inline void game_poll(CPUContext &ctx) {
 void game_irq_enter(CPUContext &ctx);  // justo antes de entregar una interrupcion / callback al invitado
 void game_sync(CPUContext &ctx);       // tras cargar un contexto desde el runtime
 void game_idle_sleep(uint64_t us);     // siesta del bucle ocioso, interrumpible
+void wake_game();                      // ends that nap: another thread queued a callback
 // --- CPU de sonido ---
 bool snd_poll(CPUContext &ctx);        // sondeo lento del contexto de sonido (devuelve false)
 CPUContext *snd_ctx();

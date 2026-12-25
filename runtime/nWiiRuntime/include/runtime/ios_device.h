@@ -38,6 +38,8 @@ struct IpcRequest {
 
     std::string path;
     uint32_t mode;
+    // IOS_IoctlAsync with a callback: a device may answer later from its own thread (queue_callback) and return IPC_NO_REPLY.
+    uint32_t async_cb = 0, async_ud = 0;
 };
 
 class IDevice {

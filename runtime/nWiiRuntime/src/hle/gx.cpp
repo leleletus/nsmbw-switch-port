@@ -1350,6 +1350,16 @@ static bool PTripleOn() {
     }();
     return on;
 }
+// NWII_QUEUE_FRAMES (1): how many finished frames may wait their turn when the worker falls behind. Before (0), a
+// worker that found two finished frames dropped the older one even with the render thread idle: ~0.8 fps in the
+// water. A short delay is now absorbed (at most this many frames of extra latency); a longer one still drops.
+static uint32_t QueueFrames() {
+    static const uint32_t n = [] {
+        const char *e = NWII_ENV("NWII_QUEUE_FRAMES");
+        return (uint32_t)std::clamp(e ? std::atoi(e) : 1, 0, 4);
+    }();
+    return n;
+}
 // r45p (p45b): retracting the waiting packet with s_ready taken away left the render thread
 // without a frame for ~3,7 ms on the Switch (Compact over ~30 000 commands; first version). Now the waiting packet's kept
 // commands are COPIED while it is still available (rcoal::Mark only reads it; the copies get
@@ -1802,12 +1812,14 @@ static FramePacket *PrepFrame(FramePacket *(*acquire)(bool &retracted), bool app
     const bool use_idx = PIndexOn();
     nwii::runtime::gx::FifoParser::SetFrameSeq(s_prep_frames + 1);
     const bool pstop = ParseStopOn() && use_idx && !apply_now;  // r40d
-    nwii::runtime::gx::FifoParser::SetStopAfterXfb(pstop ? s_d_pend : 0);
+    // Frames to parse now: all the finished ones but the newest QueueFrames() (the ones before the last are dropped).
+    const uint32_t take = s_d_pend > QueueFrames() ? s_d_pend - QueueFrames() : std::min<uint32_t>(s_d_pend, 1);
+    nwii::runtime::gx::FifoParser::SetStopAfterXfb(pstop ? take : 0);
     // r40d NWII_D_LIGHTPARSE: frame ends whose frames are known to be dropped.
     const bool light = pstop && dfast::On() && RPrefixOn() && (LightParseOn() || LightCheckOn());
     uint32_t doom = 0;
     if (light) {
-        doom = std::max<uint32_t>(s_d_doom_left, s_d_pend >= 2 ? s_d_pend - 1 : 0);
+        doom = std::max<uint32_t>(s_d_doom_left, take >= 2 ? take - 1 : 0);
         if (doom) ++s_d_light_calls;
         nwii::runtime::gx::FifoParser::SetDoomedXfb(LightParseOn() ? doom : 0);
     }
@@ -2818,6 +2830,9 @@ static void WorkerMain() {
             for (FramePacket &q : s_pkts)
                 if (&q != s_rendering && &q != s_ready) return &q;
         }
+        // The last frame still waits to be drawn: unless we are far behind, let the render thread take it.
+        if (s_ready && QueueFrames() && s_d_pend <= QueueFrames())
+            s_cv_worker.wait_for(lk, std::chrono::milliseconds(17), [] { return !s_ready || s_stop; });
         if (FramePacket *p = s_ready) {
             s_ready = nullptr;
             retracted = true;
@@ -2882,6 +2897,15 @@ static void WorkerMain() {
                     std::printf("[P45K] fotograma con copia EFB unica conservado (espera %.1f ms; %llu en total)\n",
                                 (PipeNow() - k0) / 1e6, (unsigned long long)s_p_kept_frames);
                 }
+                if (cand && cand != fill && QueueFrames() && s_d_pend <= QueueFrames()) {
+                    // The frame before this one is still waiting to be drawn and we are not far behind: give the
+                    // render thread time to take it instead of throwing it away.
+                    std::unique_lock<std::mutex> lk(s_pm);
+                    s_p_reading = nullptr;
+                    s_cv_worker.wait_for(lk, std::chrono::milliseconds(17), [&] { return s_ready != cand || s_stop; });
+                    cand = s_ready;
+                    s_p_reading = cand;
+                }
                 if (cand && cand != fill) CopyKept(*cand);  // the packet stays available meanwhile
                 const int64_t w0 = PipeNow();
                 {
@@ -2931,7 +2955,7 @@ static void WorkerMain() {
         // frame), like the frontend's drain loop did.
         const auto d = clk::now() - last_frame > std::chrono::milliseconds(25) ? 4 * poll : poll;
         std::unique_lock<std::mutex> lk(s_pm);
-        s_cv_worker.wait_for(lk, d, [] { return s_stop; });
+        if (!(fill && s_d_pend)) s_cv_worker.wait_for(lk, d, [] { return s_stop; });  // a finished frame is queued: go on
         if (s_stop) return;
     }
 }
@@ -3105,7 +3129,7 @@ void ProcessGXFifo() {
             s_held_frames -= (uint32_t)p->stats.held;
         }
         static const bool noskip = NWII_ENV("NWII_NOFRAMESKIP") != nullptr;
-        if (noskip || PKeepCopyOn()) s_cv_worker.notify_one();  // the worker may wait for this (r45p: KEEPCOPY)
+        if (noskip || PKeepCopyOn() || QueueFrames()) s_cv_worker.notify_one();  // the worker may wait for this (r45p: KEEPCOPY)
         const uint64_t c0 = thread_cpu_us();
         const int64_t t0 = PipeNow();
         if (__builtin_expect(vtl::g_on, 0)) vtl::NoteAt(t0, 7, (uint32_t)p->seq);

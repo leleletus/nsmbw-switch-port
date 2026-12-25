@@ -28,17 +28,20 @@ Selector de mundos («−» en el mapa): de 39,8 a 59,8 fps.
 
 Gráficos: el motor nativo **deko3d** (`runtime/nWiiRuntime/src/hle/gx/dk/`) es ahora el predeterminado en Switch 1. En una
 consola con la CPU a 1785 MHz da de 59,6 a 60 fps de media en las cinco escenas de prueba, con menos carga en el hilo de
-dibujo que OpenGL. A velocidad de fábrica (rama `r10-vulkan`, 25-dic, una corrida): desierto 59,8 · agua 58,4 · cielo 59,2 ·
+dibujo que OpenGL. A velocidad de fábrica (rama `r10-vulkan`, versión 1.0.6, 25-dic, con música, una corrida): desierto 60,0 · agua 59,4 · cielo 59,7 ·
 nubes 60,0 · castillo 59,6 (las filas `m6t` de la tabla son de la versión OpenGL). En esta rama también se quitó un tirón que salía
-dos veces por segundo en todo nivel con música: la SD se leía en el hilo del juego. OpenGL (Mesa/nouveau)
+dos veces por segundo en todo nivel con música: la SD se leía en el hilo del juego; ahora el disco tiene su propio hilo y el tirón
+más largo del cambio de zona baja de unos 200 ms a 37 ms. Seno, coseno y matrices tienen versión nativa con el mismo resultado
+bit a bit, y se descartan menos imágenes ya terminadas (de 37 a 8 en el agua). OpenGL (Mesa/nouveau)
 sigue disponible con `backend = "opengl"` en la sección `[graphics]` de `config.toml`. **Si actualizas desde una versión
 anterior**, el `config.toml` viejo trae esa línea: bórrala para usar deko3d.
 
 **Switch 2:** compilación nativa aparte con un motor Vulkan directo, experimental. Ver [`switch2/`](switch2/README.md).
 
 Pendientes conocidos:
-- El **agua** aún no llega a 60 estables (ventanas sueltas por debajo y fotogramas >30 ms; el hilo del juego sigue en
-  ~13,5 ms ahí). La única palanca que queda es **regenerar el código del juego y repetir el PGO** (~7–8 h de máquina).
+- El **agua** pierde unas 10 imágenes en sus últimos segundos, cuando el hilo del juego necesita de 17 a 19 ms por imagen. El
+  resto de la escena va a 60.
+- El **cielo** queda limitado por la GPU a 460 MHz unos segundos al principio y al final de la escena.
 - **Fondo negro ocasional** en el selector de mundos (visto también en PC; investigado en el frente P, sin causa cerrada).
 
 Cronología completa: [`docs/HISTORIA.md`](docs/HISTORIA.md). Bitácora íntegra y mediciones: [`status/ESTADO.md`](status/ESTADO.md).

@@ -14,12 +14,12 @@
 
 namespace nwii::runtime::nx {
 
-// Thread layout. Switch 1 gives homebrew cores 0-2: render on 0, the recompiled CPU on 1 and everything else on 2.
+// Thread layout. Switch 1 gives homebrew cores 0-2: render and sound CPU on 0, the recompiled CPU on 1, the rest on 2.
 // Switch 2 gives six equal cores (mask 0x3F, measured): one for each heavy thread, so nothing waits for a core.
 #ifdef __SWITCH2__
 constexpr int kNumCores = 6, kCoreAx = 2, kCoreGxWorker = 3, kCoreSound = 4, kCoreAudioOut = 5, kCoreLog = 5;
 #else
-constexpr int kNumCores = 3, kCoreAx = 2, kCoreGxWorker = 2, kCoreSound = 2, kCoreAudioOut = 2, kCoreLog = 2;
+constexpr int kNumCores = 3, kCoreAx = 2, kCoreGxWorker = 2, kCoreSound = 0, kCoreAudioOut = 2, kCoreLog = 2;
 #endif
 
 

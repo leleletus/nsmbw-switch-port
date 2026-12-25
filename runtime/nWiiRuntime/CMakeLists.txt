@@ -30,6 +30,7 @@ add_library(nwiiruntime STATIC
     src/core/force_demo.cpp
     src/core/tprof.cpp
     src/core/s2.cpp
+    src/core/native_math.cpp
     src/input/input_manager.cpp
     src/input/wii_remotes.cpp
     src/input/sources/mouse_keyboard_source.cpp
@@ -79,6 +80,14 @@ add_library(nwiiruntime STATIC
 )
 
 target_link_libraries(nwiiruntime PUBLIC SDL2-static tomlplusplus::tomlplusplus glad)
+
+# Native maths (src/core/native_math.cpp): the linker sends the calls of the generated code to it. A name that the
+# program does not have is harmless. No a*b+c contraction: the results must be those of the original code.
+set_source_files_properties(src/core/native_math.cpp PROPERTIES COMPILE_OPTIONS "-O3;-ffp-contract=off")
+foreach(f func_80237BD0 func_80237C40 PSMTXConcat_801C0540 PSMTXCopy__mtx_a_mtx_o_801C0500
+          PSMTXMultVec__mtx_a_mtxvec_o_801C1160 PSMTXIdentity__mtx_a_mtx_o_801C04D0)
+    target_link_options(nwiiruntime INTERFACE "LINKER:--wrap=${f}_g6")
+endforeach()
 
 # Switch-only: native audio output and the debug sampling profiler (the rest of
 # src/platform/switch is added by the Switch project).

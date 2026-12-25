@@ -3,13 +3,10 @@
 #include "runtime/virtual_disc.h"
 #include <algorithm>
 #include <chrono>
-#include <condition_variable>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
-#include <mutex>
-#include <thread>
 
 namespace fs = std::filesystem;
 
@@ -151,151 +148,14 @@ void VirtualDisc::parse_fst() {
     }
 }
 
-// Read-ahead for streamed music. The game asks for the next 16 KB of the song every 0.45 s and this runtime answers a disc
-// read on the game thread: on a Switch SD card that held the game for 3-6 ms, a late frame about twice a second in every
-// level with music. Small reads that follow one another in a file are recognised, and a thread keeps the next 64-128 KB in
-// memory. The first piece after a jump back (the song's loop point) is kept too. NWII_READ_AHEAD_OFF=1: off.
-namespace {
-constexpr uint32_t kSlot = 64 * 1024, kSmall = 64 * 1024;
-struct ReadAhead {
-    struct Slot { uint64_t off = 0; uint32_t len = 0; std::vector<uint8_t> data; };
-    std::mutex m;
-    std::condition_variable cv;
-    std::thread th;
-    bool started = false, quit = false, busy = false;
-    Slot slot[2], loop;
-    int fill = 0;                       // slot being filled while busy
-    uint64_t req_off = 0, req_base = 0; // file position on the disc = req_base
-    uint32_t req_len = 0;
-    std::string req_path;
-    uint64_t next = ~0ull;              // where the current stream goes on (game thread only)
-    bool stream = false;
-
-    ~ReadAhead() { stop(); }
-    void stop() {
-        {
-            std::lock_guard<std::mutex> lk(m);
-            quit = true;
-        }
-        cv.notify_all();
-        if (th.joinable()) th.join();
-    }
-    void run() {
-        std::string path;
-        FILE* f = nullptr;
-        std::unique_lock<std::mutex> lk(m);
-        for (;;) {
-            cv.wait(lk, [&] { return quit || busy; });
-            if (quit) break;
-            Slot& s = slot[fill];
-            const uint64_t off = req_off, base = req_base;
-            const uint32_t len = req_len;
-            const std::string want = req_path;
-            lk.unlock();
-            if (want != path) {
-                if (f) fclose(f);
-                f = fopen(want.c_str(), "rb");
-                path = want;
-            }
-            s.data.resize(kSlot);
-            size_t got = 0;
-#ifdef _WIN32
-            if (f && _fseeki64(f, (long long)(off - base), SEEK_SET) == 0) got = fread(s.data.data(), 1, len, f);
-#else
-            if (f && fseeko(f, (off_t)(off - base), SEEK_SET) == 0) got = fread(s.data.data(), 1, len, f);
-#endif
-            lk.lock();
-            s.off = off;
-            s.len = (uint32_t)got;
-            busy = false;
-        }
-        if (f) fclose(f);
-    }
-    // m held. Copies the whole range from memory, or nothing.
-    bool copy(uint64_t off, uint32_t len, uint8_t* dst) {
-        for (int pass = 0; pass < 2; ++pass) {
-            uint64_t p = off;
-            const uint64_t end = off + len;
-            while (p < end) {
-                const Slot* hit = nullptr;
-                for (const Slot* s : {&slot[0], &slot[1], &loop})
-                    if (s->len && p >= s->off && p < s->off + s->len) { hit = s; break; }
-                if (!hit) return false;
-                const uint32_t n = (uint32_t)std::min<uint64_t>(end, hit->off + hit->len) - (uint32_t)p;
-                if (pass) std::memcpy(dst + (p - off), hit->data.data() + (p - hit->off), n);
-                p += n;
-            }
-        }
-        return true;
-    }
-    // m held. Asks for what follows `from` when less than one slot of it is in memory.
-    void more(uint64_t from, uint64_t base, uint64_t size, const std::string& path) {
-        if (busy || quit) return;
-        uint64_t p = from;
-        int keep = -1;
-        for (int k = 0; k < 2; ++k)
-            for (int i = 0; i < 2; ++i)
-                if (slot[i].len && p >= slot[i].off && p < slot[i].off + slot[i].len) {
-                    if (keep < 0) keep = i;
-                    p = slot[i].off + slot[i].len;
-                }
-        if (p - from >= kSlot || p >= base + size) return;
-        fill = keep < 0 ? 0 : 1 - keep;
-        slot[fill].len = 0;
-        req_off = p;
-        req_len = (uint32_t)std::min<uint64_t>(kSlot, base + size - p);
-        req_base = base;
-        req_path = path;
-        busy = true;
-        if (!started) { started = true; th = std::thread([this] { run(); }); }
-        cv.notify_one();
-    }
-};
-ReadAhead& read_ahead() { static ReadAhead r; return r; }
-}  // namespace
-
-void VirtualDisc::stop_read_ahead() { read_ahead().stop(); }
-
 size_t VirtualDisc::read(uint64_t offset, uint32_t len, uint8_t* dst) {
-    static const bool on = NWII_ENV("NWII_READ_AHEAD_OFF") == nullptr;
     static const bool log_slow = NWII_ENV("NWII_SPIKE_LOG") != nullptr;
-    if (!m_valid)
-        return 0;
-    const Region* r = nullptr;
-    ReadAhead& ra = read_ahead();
-    if (on && len >= 0x1000 && len <= kSmall)
-        for (const auto& x : m_regions)
-            if (offset >= x.offset && offset + len <= x.offset + x.size) { r = &x; break; }
-    if (r) {
-        std::lock_guard<std::mutex> lk(ra.m);
-        if (ra.copy(offset, len, dst)) {
-            ra.next = offset + len;
-            ra.stream = true;
-            ra.more(ra.next, r->offset, r->size, r->host_path);
-            return len;
-        }
-    }
+    std::lock_guard<std::mutex> io(m_io);
     const auto t0 = std::chrono::steady_clock::now();
     const size_t got = read_now(offset, len, dst);
     if (log_slow) {
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         if (ms > 1.0) std::printf("[SPIKE] disc read 0x%llx len 0x%x: %.1f ms\n", (unsigned long long)offset, len, ms);
-    }
-    if (r && got == len) {
-        const bool follows = offset == ra.next;
-        const bool jump = ra.stream && !follows && ra.next > offset && ra.next - offset <= r->size && ra.next > r->offset &&
-                          ra.next <= r->offset + r->size;  // back inside the song that was playing: its loop point
-        ra.next = offset + len;
-        ra.stream = follows || jump;
-        if (ra.stream) {
-            std::lock_guard<std::mutex> lk(ra.m);
-            if (jump) {
-                ra.loop.data.assign(dst, dst + len);
-                ra.loop.off = offset;
-                ra.loop.len = len;
-            }
-            ra.more(ra.next, r->offset, r->size, r->host_path);
-        }
     }
     return got;
 }

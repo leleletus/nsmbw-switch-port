@@ -222,7 +222,13 @@ void axlist_check(const char *where) {
 // mientras haga falta: bit 1 = va tarde (un evento de su agenda vencido hace mas de NWII_C_LATE_US), bit 2 = el juego
 // espera S y lo tiene el sonido (herencia), bit 4 = un hilo del juego va a dormir en un mutex del sonido (herencia).
 // Sin NWII_C_PRIO_HI no cambia nada (como m5).
-int g_prio_lo = 0x2C, g_prio_hi = 0;
+// Switch 1: the sound CPU shares core 0 with the render thread and goes just above it.
+#if defined(__SWITCH__) && !defined(__SWITCH2__)
+constexpr int kSndPrio = 0x2B;
+#else
+constexpr int kSndPrio = 0x2C;
+#endif
+int g_prio_lo = kSndPrio, g_prio_hi = 0;
 uint64_t g_late_boost_us = 3000;
 std::atomic<uint32_t> g_boost{0};
 std::atomic<int> g_prio_now{0};
@@ -986,7 +992,8 @@ void snd_thread_main() {
         break;
       }
     const char *pe = std::getenv("NWII_S2_PRIO");
-    const int prio = pe ? (int)std::strtol(pe, nullptr, 0) : 0x2C;
+    // Switch 1: on core 0, just above the render thread (with deko3d that core has room; core 2 is left to the GX worker)
+    const int prio = pe ? (int)std::strtol(pe, nullptr, 0) : kSndPrio;
     const Result prc = svcSetThreadPriority(CUR_THREAD_HANDLE, prio);
     g_prio_now.store(prio);
     std::printf("[NX] S2: CPU de sonido en el nucleo %d, prioridad 0x%X%s\n", core, prio, R_SUCCEEDED(prc) ? "" : " (fallo)");
@@ -1361,6 +1368,8 @@ void game_idle_sleep(uint64_t us) {
   }
 }
 
+void wake_game() { if (g_enabled) wake_game_idle(); }
+
 void init(CPUContext *main_ctx) {
   { const char *e = NWII_ENV("NWII_C_SPIN_OFF"); g_spin_old = e && *e; }
   { const char *e = NWII_ENV("NWII_A_NOSPIN"); g_a_nospin = e && *e && *e != '0'; }  // r43a
@@ -1370,7 +1379,7 @@ void init(CPUContext *main_ctx) {
   { const char *e = NWII_ENV("NWII_C_AXLIST_MUTEX"); g_axl_mutex = g_axl_fix && e && *e && *e != '0'; }
   {  // r38c: prioridad dinamica (sin NWII_C_PRIO_HI: nada)
     const char *pl = NWII_ENV("NWII_S2_PRIO"), *ph = NWII_ENV("NWII_C_PRIO_HI"), *lt = NWII_ENV("NWII_C_LATE_US");
-    g_prio_lo = pl ? (int)std::strtol(pl, nullptr, 0) : 0x2C;
+    g_prio_lo = pl ? (int)std::strtol(pl, nullptr, 0) : kSndPrio;
     g_prio_hi = ph ? (int)std::strtol(ph, nullptr, 0) : 0;
     if (g_prio_hi >= g_prio_lo) g_prio_hi = 0;  // solo tiene sentido si sube
     if (lt) g_late_boost_us = std::strtoull(lt, nullptr, 0);

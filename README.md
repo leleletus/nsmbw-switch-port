@@ -23,7 +23,7 @@ Frames **drawn per second** on the console, same route through five forced scene
 | Starting point (15 Nov) | 55 | 35 | 41 | 59 | 47 |
 | **m6t, CPU 1020 MHz (stock)** | **59.5** | **57.7** | **59.5** | **60.0** | **59.0** |
 | m6t, CPU 1224 MHz (requested from sys-clk by the game) | 59.8 | 58.9 | 58.4 | 60.0 | 59.1 |
-| **`r10-vulkan` branch, deko3d, CPU 1020 MHz (stock)**, 25 Dec, one run | **59.8** | **58.4** | **59.2** | **60.0** | **59.6** |
+| **`r10-vulkan` branch (1.0.6), deko3d, CPU 1020 MHz (stock)**, 25 Dec, with music, one run | **60.0** | **59.4** | **59.7** | **60.0** | **59.6** |
 
 World selector ("−" on the map): from 39.8 to 59.8 fps.
 
@@ -36,13 +36,21 @@ delete it to use deko3d.
 **Switch 2:** a separate native build with a direct Vulkan renderer, experimental. See [`switch2/`](switch2/README.md).
 
 Fixed on this branch: a late frame about twice a second in **every level with music**. The game asks for the next piece of the
-song every 0.45 s and the SD card was read on the game thread (3 to 11 ms). A thread now reads ahead. Water, 2-second windows
-with no late frame: 3 of 22 before, 16 of 22 after.
+song every 0.45 s and the SD card was read on the game thread (3 to 11 ms).
+
+Also on this branch, with the effect on the water scene at stock clocks:
+- **Disc reads on their own thread**, as the real console does them. No more late frames from the music, and the longest stall at
+  the zone change drops from about 200 ms to 37 ms.
+- **Native maths** (`src/core/native_math.cpp`): sine, cosine and four matrix functions replace the generated ones at link time.
+  Registers and memory were compared after each call against the originals, with no difference (over 5 million calls on PC and 2
+  million on the console). Game thread: from 12.7 to 11.7 ms per frame.
+- **Fewer discarded frames**: a finished frame may wait its turn when the GX worker falls behind, instead of being thrown away
+  (`NWII_QUEUE_FRAMES`, at most one frame of extra latency), and the sound CPU moved to core 0. Discarded: from 37 to 8.
 
 Known open items:
-- **Zone changes** stop the picture for about 0.2 s while the game loads (part of it reading the SD card).
-- **Water** still does not reach a stable 60 (isolated windows below it and frames >30 ms; the game thread is still at
-  ~13.5 ms there). The only lever left is to **regenerate the game code and repeat the PGO** (~7–8 h of machine time).
+- **Water** drops about 10 frames in its last seconds, when the game thread needs 17 to 19 ms per frame. The rest of the scene
+  holds 60.
+- **Sky** is limited by the GPU at 460 MHz for a few seconds at the start and at the end of the scene.
 - **Occasional black background** in the world selector (also seen on PC; investigated in front P, no confirmed cause).
 
 Full timeline: [`docs/HISTORIA.md`](docs/HISTORIA.md). Complete log and measurements: [`status/ESTADO.md`](status/ESTADO.md).

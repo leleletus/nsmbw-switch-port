@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -18,8 +19,6 @@ public:
 
     size_t read(uint64_t offset, uint32_t len, uint8_t* dst);
 
-    // Any thread may start it; reads come from the game thread. Joins the read-ahead thread (also done at exit).
-    void stop_read_ahead();
 
     uint32_t fst_size() const { return (uint32_t)m_fst_data.size(); }
     const std::vector<uint8_t>& fst_data() const { return m_fst_data; }
@@ -49,6 +48,7 @@ private:
 
     std::string m_cached_path;
     FILE* m_cached_file = nullptr;
+    std::mutex m_io;  // read(): the disc thread and the game thread
 };
 
 } 
