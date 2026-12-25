@@ -16,8 +16,12 @@ escritos a mano (guardados sin contexto, para que no lleven ni una línea de có
 del código que tiene que salir y los perfiles de PGO (contadores de ejecución, ver más abajo).
 
 ```
-python3 construir_nro.py --juego <carpeta|juego.iso|juego.wbfs> --trabajo <carpeta> [--jobs N] [--sin-pgo] [--docker]
+python3 construir_nro.py --juego <carpeta|juego.iso|juego.wbfs> --trabajo <carpeta> [--jobs N] [--sin-pgo] [--docker] [--lang en|es]
 ```
+
+Los mensajes salen en inglés salvo con `--lang es` o si `LC_ALL` / `LC_MESSAGES` / `LANG` empieza por `es`
+(`--lang en` fuerza el inglés; en Windows, añade `--lang es`). Los mensajes citados en este documento son los de
+`--lang es`; lo que escriben en los registros las pasadas y los guiones de compilación sigue en español.
 
 Al terminar dice dónde están `NSMBWnx.nro` (con su SHA-256) y la carpeta de la SD:
 

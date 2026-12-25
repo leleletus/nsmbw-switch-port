@@ -91,6 +91,11 @@ python3 preparar_sd.py ~/NSMBW_extraido --salida ~/NSMBW_para_SD         # a una
 
 ## Opciones
 
+La herramienta habla en inglés salvo que pongas `--lang es` o el idioma del sistema (`LC_ALL` / `LC_MESSAGES` / `LANG`)
+empiece por `es`; `--lang en` fuerza el inglés. En Windows normalmente no hay esas variables: añade `--lang es`.
+Los mensajes citados más abajo son los de `--lang es`.
+
+
 | Opción | Qué hace |
 |---|---|
 | `--sd LETRA_O_RUTA` | Copia directamente a `<SD>/switch/NSMBWnx/`. |
@@ -99,6 +104,7 @@ python3 preparar_sd.py ~/NSMBW_extraido --salida ~/NSMBW_para_SD         # a una
 | `--herramienta RUTA` | Ruta de `wit(.exe)` o `DolphinTool(.exe)`. |
 | `--comprobar` | Compara por SHA-256 también lo que ya estaba copiado (más lento; útil si sospechas de la SD). |
 | `--autotest` | Pruebas internas con datos falsos diminutos (no necesita el juego). |
+| `--lang en\|es` | Idioma de los mensajes y de los comentarios de un `config.toml` recién creado (por defecto `en`, o `es` si el sistema está en español). |
 
 ## Qué se copia y cuánto ocupa
 

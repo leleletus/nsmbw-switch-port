@@ -14,10 +14,12 @@ patches (stored without context, so that they carry not a single line of generat
 of the code that must come out and the PGO profiles (execution counters, see below).
 
 ```
-python3 construir_nro.py --juego <carpeta|juego.iso|juego.wbfs> --trabajo <carpeta> [--jobs N] [--sin-pgo] [--docker]
+python3 construir_nro.py --juego <carpeta|juego.iso|juego.wbfs> --trabajo <carpeta> [--jobs N] [--sin-pgo] [--docker] [--lang en|es]
 ```
 
-(`--juego` = game folder or image, `--trabajo` = working folder. The tool's messages are in Spanish.)
+(`--juego` = game folder or image, `--trabajo` = working folder. The tool's messages are in English;
+`--lang es` switches to Spanish, which is also chosen automatically when `LC_ALL` / `LC_MESSAGES` / `LANG` starts with
+`es` (`--lang en` forces English). Output from the port's passes and build scripts in the logs is still in Spanish.)
 
 When it finishes it says where `NSMBWnx.nro` (with its SHA-256) and the SD card folder are:
 
@@ -178,10 +180,10 @@ copied the command from `k_cmds.txt`, which does not have them. It is left that 
 
 ## Common problems
 
-- **«no encuentro devkitA64»** ("devkitA64 not found"): install devkitPro and export `DEVKITPRO=/opt/devkitpro`, or use `--docker`.
-- **«El main.dol no es el de SMNE01 revisión 1»** ("main.dol is not the one of SMNE01 revision 1"): the port only works with the USA revision 1 disc (the
+- **"cannot find devkitA64"**: install devkitPro and export `DEVKITPRO=/opt/devkitpro`, or use `--docker`.
+- **"main.dol is not the one of SMNE01 revision 1"**: the port only works with the USA revision 1 disc (the
   code was generated from that exact `main.dol`). Revisions 0/2 and the European/Japanese versions do not work.
-- **«la recompilación no reproduce el código de referencia» / «la pasada X no da los fuentes de referencia»** ("the recompilation does not reproduce the reference code" / "pass X does not give the reference sources"): something
+- **"the recompilation does not reproduce the reference code" / "pass X does not give the reference sources"**: something
   in the chain is not what is expected (another version of the recompiler or of the patch, a damaged REL). Look at
   `registros/recompilar.log` or `registros/pasadas.log`. `--permitir-distinto` continues anyway, without PGO and with no guarantees.
 - **It runs out of memory while building**: lower `--jobs` (each compilation of generated code asks for ~0.9 GB; somewhat

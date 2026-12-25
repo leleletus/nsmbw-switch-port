@@ -12,7 +12,8 @@ checks that it is the right version and leaves on the SD card the folder the por
 > downloads nothing, includes no game files or Nintendo keys and does not
 > connect to the internet.
 
-The tool's messages are in Spanish; the ones quoted below are shown as it prints them, with a translation.
+The tool prints its messages in English. For Spanish, add `--lang es` (it is also chosen automatically when the
+system locale, `LC_ALL` / `LC_MESSAGES` / `LANG`, starts with `es`; `--lang en` forces English).
 
 ## Which game works
 
@@ -99,6 +100,7 @@ python3 preparar_sd.py ~/NSMBW_extraido --salida ~/NSMBW_para_SD         # to a 
 | `--herramienta RUTA` | Path to `wit(.exe)` or `DolphinTool(.exe)`. |
 | `--comprobar` | Also compares by SHA-256 what was already copied (slower; useful if you suspect the SD card). |
 | `--autotest` | Internal tests with tiny fake data (does not need the game). |
+| `--lang en\|es` | Language of the messages and of the comments in a newly created `config.toml` (default: `en`, or `es` with a Spanish locale). |
 
 ## What is copied and how much space it takes
 
@@ -144,18 +146,18 @@ The tool:
 
 ## Common problems
 
-- **«Este disco es New Super Mario Bros. Wii de Europa (SMNP01)»** ("This disc is New Super Mario Bros. Wii from Europe") (or another region): the
+- **"This disc is New Super Mario Bros. Wii from Europe (SMNP01)"** (or another region): the
   port only works with the USA disc. There is no way to convert it.
-- **«El main.dol no es el de SMNE01 revisión 1»** ("main.dol is not the one of SMNE01 revision 1"): it is another revision of the USA disc,
+- **"main.dol is not the one of SMNE01 revision 1"**: it is another revision of the USA disc,
   or the extraction is damaged. Extract or dump the disc again.
-- **«La copia del juego está incompleta o dañada»** ("The game copy is incomplete or damaged"): files are missing or have a different size;
+- **"The game copy is incomplete or damaged"**: files are missing or have a different size;
   extract the whole disc again (not just some folders).
-- **«No encontré ninguna herramienta para leer imágenes»** ("No tool to read images was found"): install wit or Dolphin, or
+- **"I found no tool to read Wii disc images"**: install wit or Dolphin, or
   extract the disc with Dolphin and pass the folder (see above).
-- **«No encuentro la tarjeta SD en …»** ("Cannot find the SD card at …"): check the drive letter in Explorer (for example
+- **"Cannot find the SD card at …"**: check the drive letter in Explorer (for example
   `E:`) or the path where it is mounted on Linux/macOS.
-- **«No hay espacio»** ("Not enough space"): free up space on the SD card (about 352 MB are needed for the game).
-- **«Tras copiar, no coinciden N archivos»** ("After copying, N files do not match"): the SD card is full, write protected
+- **"Not enough space"**: free up space on the SD card (about 352 MB are needed for the game).
+- **"After copying, N files do not match"**: the SD card is full, write protected
   or damaged. Try `--comprobar` or another card.
 - **I had a previous version in `SD:/nsmbw/`**: the tool warns you. If you want to
   keep your save files, copy the contents of `SD:/nsmbw/nand/` into
