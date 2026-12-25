@@ -13,7 +13,7 @@ everything else (Switch runtime, fixes, optimizations, measurement bench, docume
 
 The development diaries (`r9/`, `status/`, `docs/HISTORIA.md`, `docs/KIT_PORTS_WII.md`, `docs/switch/`) are in Spanish.
 
-## Current status (16 November 2026): version `m6t`
+## Current status (25 December 2026): version 1.0.6
 
 Goal: 60 fps on a v1 Switch without overclock, in handheld mode, at the real clocks of that mode (**CPU 1020 MHz / GPU 460 MHz**).
 Frames **drawn per second** on the console, same route through five forced scenes, image checked and no hangs:
@@ -21,9 +21,9 @@ Frames **drawn per second** on the console, same route through five forced scene
 | | Desert (4 players) | Water | Sky | Clouds | Castle |
 |---|---:|---:|---:|---:|---:|
 | Starting point (15 Nov) | 55 | 35 | 41 | 59 | 47 |
-| **m6t, CPU 1020 MHz (stock)** | **59.5** | **57.7** | **59.5** | **60.0** | **59.0** |
+| m6t (16 Nov, OpenGL), CPU 1020 MHz (stock) | 59.5 | 57.7 | 59.5 | 60.0 | 59.0 |
 | m6t, CPU 1224 MHz (requested from sys-clk by the game) | 59.8 | 58.9 | 58.4 | 60.0 | 59.1 |
-| **`r10-vulkan` branch (1.0.6), deko3d, CPU 1020 MHz (stock)**, 25 Dec, with music, one run | **60.0** | **59.4** | **59.7** | **60.0** | **59.6** |
+| **1.0.6, deko3d, CPU 1020 MHz (stock)**, with music, one run | **60.0** | **59.4** | **59.7** | **60.0** | **59.6** |
 
 World selector ("−" on the map): from 39.8 to 59.8 fps.
 
@@ -35,10 +35,10 @@ delete it to use deko3d.
 
 **Switch 2:** a separate native build with a direct Vulkan renderer, experimental. See [`switch2/`](switch2/README.md).
 
-Fixed on this branch: a late frame about twice a second in **every level with music**. The game asks for the next piece of the
+Fixed in 1.0.6: a late frame about twice a second in **every level with music**. The game asks for the next piece of the
 song every 0.45 s and the SD card was read on the game thread (3 to 11 ms).
 
-Also on this branch, with the effect on the water scene at stock clocks:
+Also in 1.0.6, with the effect on the water scene at stock clocks:
 - **Disc reads on their own thread**, as the real console does them. No more late frames from the music, and the longest stall at
   the zone change drops from about 200 ms to 37 ms.
 - **Native maths** (`src/core/native_math.cpp`): sine, cosine and four matrix functions replace the generated ones at link time.

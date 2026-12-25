@@ -13,7 +13,7 @@ todo lo demás (runtime para Switch, arreglos, optimizaciones, banco de medida, 
 > **Este repositorio no contiene nada del juego**: ni disco, ni ejecutable, ni recursos, ni el código C++ que sale de
 > recompilarlo, ni partidas guardadas. Hace falta una copia propia legal del juego (ver [Requisitos legales](#requisitos-legales)).
 
-## Estado actual (16-nov-2026): versión `m6t`
+## Estado actual (25-dic-2026): versión 1.0.6
 
 Objetivo: 60 fps en una Switch v1 sin overclock, en portátil, a los relojes reales de ese modo (**CPU 1020 MHz / GPU 460 MHz**).
 Fotogramas **dibujados por segundo** en consola, mismo recorrido de cinco escenas forzadas, imagen revisada y sin cuelgues:
@@ -28,8 +28,8 @@ Selector de mundos («−» en el mapa): de 39,8 a 59,8 fps.
 
 Gráficos: el motor nativo **deko3d** (`runtime/nWiiRuntime/src/hle/gx/dk/`) es ahora el predeterminado en Switch 1. En una
 consola con la CPU a 1785 MHz da de 59,6 a 60 fps de media en las cinco escenas de prueba, con menos carga en el hilo de
-dibujo que OpenGL. A velocidad de fábrica (rama `r10-vulkan`, versión 1.0.6, 25-dic, con música, una corrida): desierto 60,0 · agua 59,4 · cielo 59,7 ·
-nubes 60,0 · castillo 59,6 (las filas `m6t` de la tabla son de la versión OpenGL). En esta rama también se quitó un tirón que salía
+dibujo que OpenGL. A velocidad de fábrica (versión 1.0.6, 25-dic, con música, una corrida): desierto 60,0 · agua 59,4 · cielo 59,7 ·
+nubes 60,0 · castillo 59,6 (las filas `m6t` de la tabla son de la versión OpenGL). En la 1.0.6 también se quitó un tirón que salía
 dos veces por segundo en todo nivel con música: la SD se leía en el hilo del juego; ahora el disco tiene su propio hilo y el tirón
 más largo del cambio de zona baja de unos 200 ms a 37 ms. Seno, coseno y matrices tienen versión nativa con el mismo resultado
 bit a bit, y se descartan menos imágenes ya terminadas (de 37 a 8 en el agua). OpenGL (Mesa/nouveau)
