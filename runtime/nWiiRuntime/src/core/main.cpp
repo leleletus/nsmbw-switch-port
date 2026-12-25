@@ -269,12 +269,8 @@ int main(int argc, char **argv) {
   // An NRO gets no arguments and no environment: default paths on the SD
   // card, NWII_* switches from env.txt in the NRO folder, quiet logging, game-file
   // and memory checks (platform/switch/switch_platform.cpp).
-  // r15dk: una NRO de prueba cuyo nombre lleva "dk3d" arranca con deko3d salvo NWII_BACKEND explícito
-  // (debug.toml / env.txt; NWII_BACKEND = "gl" fuerza OpenGL)
-  const bool dk_by_name = argc > 0 && argv[0] && std::strstr(argv[0], "dk3d");
   if (!nwii::runtime::nx::early_init(&argc, &argv))
     return 0;
-  if (dk_by_name && !std::getenv("NWII_BACKEND")) setenv("NWII_BACKEND", "deko3d", 1);
 #else
   // Real-time clock by default: wall-clock timebase and a single 60 Hz VI
   // source (perf/PROPOSALS.md P5). NWII_REALTIME=0 (or off/false/no) selects
@@ -405,7 +401,8 @@ int main(int argc, char **argv) {
 #elif defined(NWII_VULKAN)
       g_use_dk = use_gl && be && (!std::strcmp(be, "vulkan") || !std::strcmp(be, "vk"));
 #else
-      g_use_dk = use_gl && be && (!std::strcmp(be, "deko3d") || !std::strcmp(be, "dk"));
+      // Switch 1: deko3d is the default; [graphics] backend = "opengl" (or NWII_BACKEND) selects OpenGL
+      g_use_dk = use_gl && (!be || !*be || !std::strcmp(be, "deko3d") || !std::strcmp(be, "dk"));
 #endif
     }
 #endif

@@ -1,3 +1,4 @@
+#include "../platform/switch/tick.h"
 #include <atomic>
 #include "s2.h"  // r34s2
 #include "runtime/nwii_env.h"
@@ -289,8 +290,9 @@ static uint64_t tick_timebase(const CPUContext &c) {
   }
   const uint64_t t = armGetSystemTick();
   const uint64_t d = t > g_tick0 ? t - g_tick0 : 0;
-  if (c.tb_freq == 40500000) return g_tick_tb0 + d / 64 * 135 + (d % 64) * 135 / 64;
-  return g_tick_tb0 + d / 19200000 * c.tb_freq + (d % 19200000) * c.tb_freq / 19200000;
+  constexpr uint64_t hz = nwii::runtime::nx::kTickHz;  // Switch 2: 31.25 MHz (with 19.2 the game ran 1.63 times too fast)
+  if (hz == 19200000 && c.tb_freq == 40500000) return g_tick_tb0 + d / 64 * 135 + (d % 64) * 135 / 64;
+  return g_tick_tb0 + d / hz * c.tb_freq + (d % hz) * c.tb_freq / hz;
 }
 #endif
 static void tb_bench(const CPUContext &c) {
@@ -324,7 +326,12 @@ uint64_t CPUContext::wall_timebase_now() const {
     src = 1;
     (void)e;
 #endif
-    std::printf("[TB] host clock: %s\n", src == 2 ? "system tick (x135/64)" : "steady_clock (us)");
+#ifdef __SWITCH__
+    std::printf("[TB] host clock: %s, tick %llu Hz (cntfrq %llu Hz)\n", src == 2 ? "system tick" : "steady_clock (us)",
+                (unsigned long long)nwii::runtime::nx::kTickHz, (unsigned long long)armGetSystemTickFreq());
+#else
+    std::printf("[TB] host clock: steady_clock (us)\n");
+#endif
     if (NWII_ENV("NWII_TB_BENCH")) tb_bench(*this);
   }
 #ifdef __SWITCH__

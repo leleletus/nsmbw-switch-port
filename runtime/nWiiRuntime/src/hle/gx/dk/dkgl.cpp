@@ -1963,6 +1963,7 @@ void SwapBuffers() {
 
 void GetDrawableSize(int* w, int* h) { *w = kFbW; *h = kFbH; }
 void SetSwapInterval(int i) { s_swap_interval = i; if (s_swap) dkSwapchainSetSwapInterval(s_swap, i); }
+bool BootBuild(int*, int*) { return false; }
 void Shutdown() {
   if (!s_active) return;
   Finish();

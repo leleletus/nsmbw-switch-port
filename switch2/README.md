@@ -4,8 +4,14 @@ Native Switch 2 homebrew (kaiHEN, libounce) with a **direct Vulkan 1.3 renderer*
 (`runtime/nWiiRuntime/src/hle/gx/dk/vkgl.cpp`). The earlier Switch 2 build drew with OpenGL through Zink, which translated every
 call to Vulkan and drew parts of some scenes in black; this one contains no OpenGL driver.
 
-**Status: experimental.** The renderer is checked on PC against the OpenGL one (desert, water, sky, clouds, world 1-1). It has
-not been verified on a console yet. Current emulators cannot run it: they do not support homebrew Vulkan on Switch 2.
+**Status: experimental.** It runs on a real console at 60 fps (world 1-1, 1080p output). Current emulators cannot run it: they do
+not support homebrew Vulkan on Switch 2.
+
+Fixed after the first console tests:
+- The game ran 1.63 times too fast: the system tick is 31.25 MHz on Switch 2, not 19.2 MHz as on Switch 1.
+- Black bands on surfaces facing up: the driver clips fractional viewports to whole pixels and lost the top row of the light
+  maps. Reproduced and fixed on PC; confirmation on the console is pending.
+- The loading bar flickered because the swapchain was recreated at every step.
 
 ## Build
 
@@ -21,3 +27,5 @@ Copy the result to the SD card as `/switch/NSMBWnx/NSMBWnx.nro`, next to `data/s
 - There is no fastmem: kaiHEN does not deliver memory faults to homebrew.
 - Threads: render, game CPU, audio mixer, GX worker, sound CPU and audio output each ask for a core of their own, and
   share cores when the title used to launch the homebrew menu allows fewer.
+- The first start on a new SD card compiles the shaders, about 15 s; later starts take no noticeable time. Pipelines listed in
+  `cache/vkpipes.bin` are built on several cores (three times faster on PC, not measured on the console).

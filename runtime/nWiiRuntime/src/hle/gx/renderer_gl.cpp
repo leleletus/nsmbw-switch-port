@@ -1,3 +1,4 @@
+#include "../../platform/switch/tick.h"
 #include "runtime/nwii_env.h"
 #define NWII_NOINLINE_R5 __attribute__((noinline))
 #include "runtime/cpu_context.h"
@@ -148,7 +149,7 @@ static inline uint64_t Now() {
 }
 static inline double TicksToUs(uint64_t t) {
 #if defined(__SWITCH__)
-  return t / 19.2;
+  return t / nwii::runtime::nx::kTicksPerUs;
 #else
   return t / 1000.0;
 #endif
@@ -1363,6 +1364,10 @@ static void PrewarmPrograms() {
   if (done) return;
   done = true;
   if (const char *e = NWII_ENV("NWII_SHADER_PREWARM"); e && !std::strcmp(e, "0")) return;
+  for (int bd = 0, bt = 0; GX_BootBuild(&bd, &bt);) {  // Vulkan: pipelines seen before, on worker threads
+    PrewarmProgressBar(bd, bt);
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  }
   shcache::Init();
   // (Also when the file is not writable: the sources read are still built.)
   if (shcache::s_order.empty()) return;
@@ -1929,8 +1934,22 @@ static void ApplyViewport() {
   float left = vp[3] - vp[0] - 342.0f - ox;
   float top = vp[4] + vp[1] - 342.0f - oy;
   if (!s_iscale) {  // r16res: fractional scale
-    const double s = s_scale, x0 = s * left, x1 = s * (left + w);
-    const double y0 = s_efb_h - s * (top + h), y1 = s_efb_h - s * top;  // GL rows
+    const double s = s_scale;
+    double x0 = s * left, x1 = s * (left + w);
+    double y0 = s_efb_h - s * (top + h), y1 = s_efb_h - s * top;  // GL rows
+    // Drivers also clip to the viewport in whole pixels: NVK truncates its
+    // origin and its size apart (95.21 + 75.79 -> 95 + 75), which loses the
+    // last row or column. NSMBW's 32x32 light maps lost their top row that way:
+    // black bands on everything facing up. Such an axis goes to the pixel
+    // boundaries SE() gives the copies (1/256 px against float rounding).
+    const auto whole = [](double &a, double &b) {
+      const double last = std::ceil(b - 0.5);
+      if (std::floor(a) + std::floor((double)((float)b - (float)a)) >= last) return;
+      a = std::ceil(a - 0.5);
+      b = last + 1.0 / 256;
+    };
+    whole(x0, x1);
+    whole(y0, y1);
     if (s_viewport_f) {
       CViewportF((float)x0, (float)y0, (float)(x1 - x0), (float)(y1 - y0));
     } else {
@@ -2513,10 +2532,10 @@ static void CopyEfbToTexture(uint32_t val) {
   if (r2st) CBindTexture(0, 0);
   else glBindTexture(GL_TEXTURE_2D, 0);
   rph::C(rph::cDraw, ct);
-  // NWII_COPYDUMP=<dir> (with NWII_DRAWTRACE): EFB copies of at least 64x64
+  // NWII_COPYDUMP=<dir> (with NWII_DRAWTRACE): EFB copies of at least 32x32
   // made in the traced frames, as <dir>/c<frame>_<dest>.pam (RGBA).
   if (const char *cd = NWII_ENV("NWII_COPYDUMP")) {
-    if (DrawTraceOn() && dw >= 64 && dh >= 64) {
+    if (DrawTraceOn() && dw >= 32 && dh >= 32) {
       std::vector<unsigned char> px((size_t)pw * ph * 4);
       if (r2fbo) nwii::runtime::hle::r2_tex_fbo(tex, GL_READ_FRAMEBUFFER);
       else glBindFramebuffer(GL_READ_FRAMEBUFFER, s_copy_fbo);

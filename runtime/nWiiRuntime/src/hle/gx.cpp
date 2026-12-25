@@ -1,3 +1,4 @@
+#include "../platform/switch/tick.h"
 #include <unordered_set>
 #include "runtime/nwii_env.h"
 #include <glad/glad.h>
@@ -885,7 +886,7 @@ static inline uint64_t Tick() {
 }
 static inline double TickUs(uint64_t t) {
 #if defined(__SWITCH__)
-    return t / 19.2;
+    return t / nwii::runtime::nx::kTicksPerUs;
 #else
     return t / 1000.0;
 #endif

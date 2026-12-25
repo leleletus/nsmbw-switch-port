@@ -1,3 +1,4 @@
+#include "../platform/switch/tick.h"
 #include "runtime/nwii_env.h"
 #include "runtime/texture_cache_gl.h"
 #include <cstdio>
@@ -561,7 +562,7 @@ void TextureCache::end_frame() {
         st_r2_pre_done = st_r2_pre_hit = 0;
         if (r2_ht_on()) {
 #if defined(__SWITCH__)
-            const double us = 1.0 / 19.2;
+            const double us = 1.0 / nwii::runtime::nx::kTicksPerUs;
 #else
             const double us = 1e-3;
 #endif

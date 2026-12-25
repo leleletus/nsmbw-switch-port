@@ -26,10 +26,11 @@ Frames **drawn per second** on the console, same route through five forced scene
 
 World selector ("−" on the map): from 39.8 to 59.8 fps.
 
-Graphics: this version draws with OpenGL (Mesa/nouveau). A native **deko3d** renderer is in the sources
-(`runtime/nWiiRuntime/src/hle/gx/dk/`). To use it, set `NWII_BACKEND = "deko3d"` in `debug.toml` or put `dk3d` in the `.nro` file
-name. The bug behind its stretched polygons and black characters is fixed (texture uploads over 2 MB overwrote other GPU data) and
-the test scenes are correct in an emulator. It stays optional until it is verified on a console.
+Graphics: the native **deko3d** renderer (`runtime/nWiiRuntime/src/hle/gx/dk/`) is now the default on Switch 1. On a console with
+the CPU at 1785 MHz it averages 59.6 to 60 fps in the five test scenes, with less render-thread load than OpenGL; stock clocks
+are still to be measured (the table above is the OpenGL build). OpenGL (Mesa/nouveau) stays available with `backend = "opengl"`
+in the `[graphics]` section of `config.toml`. **Updating from an older version:** the old `config.toml` contains that line;
+delete it to use deko3d.
 
 **Switch 2:** a separate native build with a direct Vulkan renderer, experimental. See [`switch2/`](switch2/README.md).
 

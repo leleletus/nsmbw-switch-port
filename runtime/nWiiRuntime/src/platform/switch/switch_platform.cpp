@@ -1,6 +1,7 @@
 #ifdef __SWITCH__
 #include "../../core/s2.h"  // r34s2
 #include "switch_platform.h"
+#include "tick.h"
 #include "switch_input.h"
 #include "sysclk_client.h"
 #include "switch_audio.h"
@@ -95,6 +96,7 @@ constexpr const char *kDefaultTomlEn =
     "[switch]\n"
     "motion = true             # tilt/shake by moving the controller (false = buttons only)\n"
     "tilt_invert = false       # true = reversed tilt\n"
+    "fps_overlay = false       # true = on-screen fps, frame time and load of the render and game threads\n"
 #ifdef __SWITCH2__
     "cpu_boost = true          # faster CPU clock while playing (1100 -> 1523 MHz)\n"
 #else
@@ -114,6 +116,9 @@ constexpr const char *kDefaultTomlEn =
     "internal_resolution = \"auto\"\n"
     "# Handheld mode only (remove the # to use it): for example 1 if the GPU cannot keep up.\n"
     "#internal_resolution_handheld = 1\n"
+#ifndef __SWITCH2__
+    "backend = \"deko3d\"        # deko3d = fastest; \"opengl\" if you see wrong graphics\n"
+#endif
     "window_width = 1280       # do not change\n"
     "window_height = 720       # do not change\n"
     "vsync = true              # do not change\n"
@@ -146,6 +151,7 @@ constexpr const char *kDefaultTomlEs =
     "[switch]\n"
     "motion = true             # inclinar/sacudir girando el mando (false = solo botones)\n"
     "tilt_invert = false       # true = inclinación al revés\n"
+    "fps_overlay = false       # true = fps, tiempo de fotograma y carga de los hilos en pantalla\n"
 #ifdef __SWITCH2__
     "cpu_boost = true          # CPU más rápida mientras juegas (1100 -> 1523 MHz)\n"
 #else
@@ -166,6 +172,9 @@ constexpr const char *kDefaultTomlEs =
     "internal_resolution = \"auto\"\n"
     "# Solo en modo portátil (quítale el # para usarla): por ejemplo 1 si la GPU no llega.\n"
     "#internal_resolution_handheld = 1\n"
+#ifndef __SWITCH2__
+    "backend = \"deko3d\"        # deko3d = lo más rápido; \"opengl\" si ves gráficos mal\n"
+#endif
     "window_width = 1280       # no tocar\n"
     "window_height = 720       # no tocar\n"
     "vsync = true              # no tocar\n"
@@ -893,7 +902,7 @@ void overlay_thread_load(float *render, float *game) {
   static float r = -1.f, g = -1.f;
   static bool unsupported = false;
   const uint64_t now = armGetSystemTick();
-  if (!unsupported && now - last_t >= 19200000 / 2) {
+  if (!unsupported && now - last_t >= kTickHz / 2) {
     const Handle hm = g_thread_handles[kThreadMain].load(), hc = g_thread_handles[kThreadCpu].load();
     u64 tm = 0, tc = 0;
     if (hm && hc) {
@@ -936,7 +945,7 @@ static void thread_report(char *buf, size_t n, double dt) {
       unsupported = true;
       break;
     }
-    const double pct = last[i] ? 100.0 * (double)(ticks - last[i]) / 19200000.0 / dt : 0.0;
+    const double pct = last[i] ? 100.0 * (double)(ticks - last[i]) / (double)kTickHz / dt : 0.0;
     last[i] = ticks;
     used += std::snprintf(buf + used, n - used, "%s %s %.0f%%", used ? "," : ", threads",
                           kThreadNames[i], pct);

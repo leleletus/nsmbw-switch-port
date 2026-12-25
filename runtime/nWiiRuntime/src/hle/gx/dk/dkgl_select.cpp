@@ -8,9 +8,11 @@ void* GX_GLProc(const char* name) {
   return dkgl::Active() ? dkgl::GetProcAddress(name) : SDL_GL_GetProcAddress(name);
 }
 bool GX_DkActive() { return dkgl::Active(); }
+bool GX_BootBuild(int* d, int* t) { return dkgl::Active() && dkgl::BootBuild(d, t); }
 #else
 void* GX_GLProc(const char* name) { return SDL_GL_GetProcAddress(name); }
 bool GX_DkActive() { return false; }
+bool GX_BootBuild(int*, int*) { return false; }
 #endif
 
 #ifdef NWII_DKGL

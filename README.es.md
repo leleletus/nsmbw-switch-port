@@ -26,9 +26,13 @@ Fotogramas **dibujados por segundo** en consola, mismo recorrido de cinco escena
 
 Selector de mundos («−» en el mapa): de 39,8 a 59,8 fps.
 
-Gráficos: esta versión dibuja con OpenGL (Mesa/nouveau). En las fuentes hay un motor nativo **deko3d**
-(`runtime/nWiiRuntime/src/hle/gx/dk/`, `NWII_BACKEND = "deko3d"`), pero es experimental: gasta mucha menos CPU y todavía
-muestra polígonos estirados en algunas escenas, por eso no es el predeterminado.
+Gráficos: el motor nativo **deko3d** (`runtime/nWiiRuntime/src/hle/gx/dk/`) es ahora el predeterminado en Switch 1. En una
+consola con la CPU a 1785 MHz da de 59,6 a 60 fps de media en las cinco escenas de prueba, con menos carga en el hilo de
+dibujo que OpenGL; falta medirlo a velocidad de fábrica (la tabla de arriba es de la versión OpenGL). OpenGL (Mesa/nouveau)
+sigue disponible con `backend = "opengl"` en la sección `[graphics]` de `config.toml`. **Si actualizas desde una versión
+anterior**, el `config.toml` viejo trae esa línea: bórrala para usar deko3d.
+
+**Switch 2:** compilación nativa aparte con un motor Vulkan directo, experimental. Ver [`switch2/`](switch2/README.md).
 
 Pendientes conocidos:
 - El **agua** aún no llega a 60 estables (ventanas sueltas por debajo y fotogramas >30 ms; el hilo del juego sigue en

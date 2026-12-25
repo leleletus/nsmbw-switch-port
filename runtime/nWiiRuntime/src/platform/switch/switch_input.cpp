@@ -1,5 +1,6 @@
 #ifdef __SWITCH__
 #include "switch_input.h"
+#include "tick.h"
 
 #include "runtime/config.h"
 
@@ -78,7 +79,7 @@ bool joy_rotate_now() {
   static uint64_t last = 0;
   static bool rotate = false;
   const uint64_t now = armGetSystemTick();
-  if (last == 0 || now - last >= 2 * 19200000ull) {
+  if (last == 0 || now - last >= 2 * kTickHz) {
     last = now;
     HidNpadJoyHoldType ht = HidNpadJoyHoldType_Horizontal;
     const bool horiz = R_FAILED(hidGetNpadJoyHoldType(&ht)) || ht == HidNpadJoyHoldType_Horizontal;
@@ -235,7 +236,7 @@ void queue_applet(const char *why) {
     g_applet_from_add_screen.store(true);
     // r10h: let the game's own "add a remote" screen open first (its intro
     // animation), then show the applet on top of it.
-    g_applet_due_tick.store(armGetSystemTick() + 19200000ull / 4);  // r10i: 0.25 s (0.8 s + the applet launch felt slow)
+    g_applet_due_tick.store(armGetSystemTick() + kTickHz / 4);  // r10i: 0.25 s (0.8 s + the applet launch felt slow)
   } else {
     g_applet_due_tick.store(0);
   }
@@ -263,7 +264,7 @@ Pad poll_pad(int player) {
       // r10k: once that + is out the screen is closed, so a new "add a
       // remote" request is the player opening it again: allow it ~0.5 s later
       // instead of after the 3 s applet cool-down.
-      if (n == 1) g_last_applet_tick = armGetSystemTick() - 19200000ull * 5 / 2;
+      if (n == 1) g_last_applet_tick = armGetSystemTick() - kTickHz * 5 / 2;
       if (p.connected && n <= 8) p.plus = true;
     }
   }

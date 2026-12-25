@@ -17,6 +17,7 @@
 // maps them to functions.
 #include "switch_profiler.h"
 #include "switch_platform.h"
+#include "tick.h"
 
 #include "runtime/cpu_context.h"
 #include "../../core/tprof.h"  // r31t
@@ -185,7 +186,7 @@ void write_target(Target &t, double elapsed) {
   for (uint32_t i = 0; i < PairHist::kCap; ++i)
     if (t.hist.n[i]) idx.push_back(i);
   std::sort(idx.begin(), idx.end(), [&](uint32_t a, uint32_t b) { return t.hist.n[a] > t.hist.n[b]; });
-  const double tick_us = 1e6 / 19200000.0;
+  const double tick_us = 1e6 / (double)kTickHz;
   std::fprintf(f,
                "# nwii nx profile v1 (tools/nx_profile_symbolize.py)\n"
                "build " __DATE__ " " __TIME__ "\n"
@@ -361,7 +362,7 @@ void sampler(void *) {
       mkdir((std::string(root_dir()) + "/logs").c_str(), 0777);
       for (int k = 0; k < ntargets; ++k) write_target(targets[k], elapsed);
       if (g_tprof) tprof::flush();
-      const double tick_us = 1e6 / 19200000.0;
+      const double tick_us = 1e6 / (double)kTickHz;
       std::printf("[PROFILE] %.0f s: main %llu samples (%.2f %% paused), cpu %llu (%.2f %%) -> "
                   "logs/profile_*.txt\n", elapsed,
                   (unsigned long long)targets[0].samples,

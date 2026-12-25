@@ -143,6 +143,7 @@ void Config::load(const std::string& filepath) {
                 std::cout << "[Config] Backend set to Vulkan." << std::endl;
             } else {
                 backend = Backend::OpenGL;
+                setenv("NWII_BACKEND", "opengl", 0);  // explicit choice: Switch 1 defaults to deko3d
                 std::cout << "[Config] Backend set to OpenGL." << std::endl;
             }
         }

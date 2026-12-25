@@ -22,12 +22,15 @@ void SwapBuffers();
 void GetDrawableSize(int* w, int* h);
 void SetSwapInterval(int interval);
 void Shutdown();
+// Start-up work still running on other threads (Vulkan pipelines). false: none left.
+bool BootBuild(int* done, int* total);
 
 }  // namespace dkgl
 
 // Para el código que pide funciones GL por nombre (renderer_gl.cpp): dkgl si está activo, si no SDL.
 void* GX_GLProc(const char* name);
 bool GX_DkActive();
+bool GX_BootBuild(int* done, int* total);
 
 // Ventana/presentación para el renderer (barra del prewarm, overlay): SDL_GL_* o dkgl.
 struct SDL_Window;

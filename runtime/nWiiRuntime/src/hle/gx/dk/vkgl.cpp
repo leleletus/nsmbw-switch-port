@@ -32,6 +32,7 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <utility>
 #include <chrono>
@@ -43,6 +44,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -346,6 +348,11 @@ static bool s_up_used = false;
 static bool s_rendering = false;
 static bool s_dirty_rt = false, s_dirty_xfer = false;  // writes not yet made visible to later commands
 static void InvalidateBound();
+// NWII_VK_DIAG=1 (env.txt): on the first screen with light maps, tries workarounds one after another and writes every
+// small texture and the picture of each to <cache>/diag_<n>.bin. See DiagFrame. 0 = normal rendering.
+static int s_dg = 0;
+static bool s_dg_pass = false;
+static bool s_clearing = false;
 
 static void MemBarrier(VkCommandBuffer c, VkPipelineStageFlags2 ss, VkAccessFlags2 sa, VkPipelineStageFlags2 ds, VkAccessFlags2 da) {
   VkMemoryBarrier2 mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
@@ -405,7 +412,20 @@ static void EndRendering() {
   s_dirty_rt = true;
 }
 // Makes attachment and transfer writes visible to what follows.
+static void Submit(bool end_frame, VkSemaphore wait = VK_NULL_HANDLE, VkSemaphore signal = VK_NULL_HANDLE);
 static void Sync(bool for_transfer) {
+  if (s_dg == 1 || s_dg == 6) {
+    MemBarrier(s_cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
+               VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
+    s_dirty_rt = s_dirty_xfer = false;
+    return;
+  }
+  if (s_dg == 2) {
+    const uint64_t v = s_sub;
+    Submit(false);
+    WaitSub(v, 2000000000ull);
+    return;
+  }
   if (!s_dirty_rt && !s_dirty_xfer && !for_transfer) return;
   VkPipelineStageFlags2 ss = 0;
   VkAccessFlags2 sa = 0;
@@ -417,7 +437,7 @@ static void Sync(bool for_transfer) {
   s_dirty_rt = s_dirty_xfer = false;
   ++s_st_barriers;
 }
-static void Submit(bool end_frame, VkSemaphore wait = VK_NULL_HANDLE, VkSemaphore signal = VK_NULL_HANDLE) {
+static void Submit(bool end_frame, VkSemaphore wait, VkSemaphore signal) {
   EndRendering();
   if (s_up_used)
     MemBarrier(s_up, kStXfer, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
@@ -516,6 +536,7 @@ struct Tex {
   VkImageView view = VK_NULL_HANDLE;    // images
   VkBufferView bview = VK_NULL_HANDLE;  // GL_TEXTURE_BUFFER
   uint64_t used_sub = 0;                // last submission whose main command buffer touches it
+  uint64_t rt_sub = 0;                  // last submission that rendered to it (diagnostics)
   uint64_t up_sub = 0;                  // last submission with an upload in `up`
   bool ok = false;
   GLint minf = GL_NEAREST_MIPMAP_LINEAR, magf = GL_LINEAR, ws = GL_REPEAT, wt = GL_REPEAT;
@@ -884,7 +905,7 @@ static void Upload(Tex& t, int x, int y, int w, int h, GLenum format, const void
   c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
   c.imageOffset = {x, y, 0};
   c.imageExtent = {(uint32_t)w, (uint32_t)h, 1};
-  if (t.used_sub != s_sub) {  // not touched by the draws recorded so far: upload ahead of them, no pass break
+  if (t.used_sub != s_sub && s_dg != 5 && s_dg != 6) {  // not touched by the draws recorded so far: upload ahead of them, no pass break
     if (t.up_sub == s_sub) MemBarrier(s_up, kStXfer, VK_ACCESS_2_TRANSFER_WRITE_BIT, kStXfer, VK_ACCESS_2_TRANSFER_WRITE_BIT);
     vkCmdCopyBufferToImage(s_up, st.buf, t.img, VK_IMAGE_LAYOUT_GENERAL, 1, &c);
     t.up_sub = s_sub;
@@ -944,8 +965,9 @@ struct PKeyHash { size_t operator()(const PKey& k) const { return (size_t)Fnv(&k
 struct PKeyEq { bool operator()(const PKey& a, const PKey& b) const { return !std::memcmp(&a, &b, sizeof a); } };
 static std::unordered_map<PKey, VkPipeline, PKeyHash, PKeyEq> s_pipelines;
 static VkPipelineCache s_pcache;
-static uint64_t s_pipe_us = 0;
-static int s_pipe_n = 0, s_pipe_unsaved = 0;
+static std::atomic<uint64_t> s_pipe_us{0};  // the start-up workers count too
+static std::atomic<int> s_pipe_n{0};
+static int s_pipe_unsaved = 0;
 
 static VkBlendFactor BF(GLenum f) {
   switch (f) {
@@ -1012,7 +1034,8 @@ static uint8_t TopoClass(VkPrimitiveTopology t) {
   return t == VK_PRIMITIVE_TOPOLOGY_POINT_LIST ? 0 : t <= VK_PRIMITIVE_TOPOLOGY_LINE_STRIP ? 1 : 2;
 }
 
-static VkPipeline CreatePipeline(const PKey& k, VkShaderModule vs, VkShaderModule fs) {
+// Thread safe: touches no table of ours.
+static VkPipeline CreatePipeline(const PKey& k, VkShaderModule vs, VkShaderModule fs, VkPipelineLayout layout) {
   VkPipelineShaderStageCreateInfo st[2] = {{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO}, {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO}};
   st[0].stage = VK_SHADER_STAGE_VERTEX_BIT; st[0].module = vs; st[0].pName = "main";
   st[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; st[1].module = fs; st[1].pName = "main";
@@ -1084,7 +1107,7 @@ static VkPipeline CreatePipeline(const PKey& k, VkShaderModule vs, VkShaderModul
   gi.pDepthStencilState = &ds;
   gi.pColorBlendState = &cb;
   gi.pDynamicState = &dn;
-  gi.layout = LayoutFor(k.sig).pipe;
+  gi.layout = layout;
   VkPipeline p = VK_NULL_HANDLE;
   const uint64_t t0 = NowNs();
   if (!Check(vkCreateGraphicsPipelines(s_dev, s_pcache, 1, &gi, nullptr, &p), "vkCreateGraphicsPipelines")) p = VK_NULL_HANDLE;
@@ -1146,6 +1169,86 @@ static VkShaderModule DiskModule(uint64_t key) {
   }
   return mods[key] = m;
 }
+// Start-up: every pipeline seen before is built by worker threads, one per core this thread is not on (Switch 2, no driver
+// cache yet: ~65 ms each). The renderer shows the progress bar meanwhile (BootBuild); a draw that comes first waits.
+// <cache>/vkbuild.tmp exists while they run: found at start-up (it crashed or was closed), that boot uses one thread.
+struct BuildJob { PKey k; VkShaderModule vs, fs; VkPipelineLayout layout; VkPipeline p; };
+static std::vector<BuildJob> s_build;  // not empty: workers running
+static std::atomic<size_t> s_build_next{0}, s_build_done{0};
+static uint64_t s_build_t0 = 0;
+static size_t s_build_cache = 0;
+static void FinishBuild();
+static void BuildWork() {
+  for (size_t i; (i = s_build_next.fetch_add(1)) < s_build.size();) {
+    BuildJob& j = s_build[i];
+    j.p = CreatePipeline(j.k, j.vs, j.fs, j.layout);
+    s_build_done.fetch_add(1);
+  }
+}
+#ifdef __SWITCH__
+static std::deque<Thread> s_build_thr;
+static void BuildThread(void*) { BuildWork(); }
+#else
+static std::vector<std::thread> s_build_thr;
+#endif
+static std::string BuildMark() { return s_cache_dir + "vkbuild.tmp"; }
+static void StartBuild(size_t cache_bytes) {
+  s_build_t0 = NowNs();
+  s_build_cache = cache_bytes;
+  s_build_next = s_build_done = 0;
+  bool one = false;
+  if (FILE* f = std::fopen(BuildMark().c_str(), "rb")) { std::fclose(f); one = true; }
+  else if (FILE* w = std::fopen(BuildMark().c_str(), "wb")) std::fclose(w);
+  if (const char* e = std::getenv("NWII_VK_BUILD_THREADS")) one = std::atoi(e) == 1;
+#ifdef __SWITCH__
+  u64 mask = 0;
+  if (R_FAILED(svcGetInfo(&mask, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0))) mask = 7;
+  const int self = svcGetCurrentProcessorNumber();
+  for (int c = 0, n = 0; c < 8 && n < (one ? 1 : 4); ++c) {
+    if (!(mask >> c & 1) || c == self) continue;
+    s_build_thr.emplace_back();  // created in place: libnx keeps the address
+    Thread* t = &s_build_thr.back();
+    if (R_FAILED(threadCreate(t, BuildThread, nullptr, nullptr, 4 << 20, 0x2C, c))) { s_build_thr.pop_back(); continue; }
+    if (R_FAILED(threadStart(t))) { threadClose(t); s_build_thr.pop_back(); continue; }
+    ++n;
+  }
+#else
+  const int n = one ? 1 : std::clamp((int)std::thread::hardware_concurrency() - 1, 1, 4);
+  for (int i = 0; i < n; ++i) s_build_thr.emplace_back(BuildWork);
+#endif
+}
+static void SavePipelines();
+static void FinishBuild() {
+  if (s_build.empty()) return;
+  if (s_build_thr.empty()) BuildWork();  // no thread could be made
+  const size_t threads = s_build_thr.size();
+#ifdef __SWITCH__
+  for (Thread& t : s_build_thr) { threadWaitForExit(&t); threadClose(&t); }
+#else
+  for (std::thread& t : s_build_thr) t.join();
+#endif
+  s_build_thr.clear();
+  int n = 0;
+  for (const BuildJob& j : s_build) {
+    if (!j.p) continue;
+    if (s_pipelines.emplace(j.k, j.p).second) ++n;
+    else vkDestroyPipeline(s_dev, j.p, nullptr);
+  }
+  s_build.clear();
+  s_build.shrink_to_fit();
+  const double ms = (NowNs() - s_build_t0) / 1e6;
+  Log("%d pipelines built at start-up in %.0f ms (%zu threads, driver cache %zu KB)", n, ms, threads, s_build_cache >> 10);
+  if (!s_build_cache) { ++s_pipe_unsaved; SavePipelines(); }  // keep the work even if the game is closed right away
+  std::remove(BuildMark().c_str());
+}
+bool BootBuild(int* done, int* total) {
+  if (s_build.empty()) return false;
+  *done = (int)s_build_done.load();
+  *total = (int)s_build.size();
+  if (*done < *total && !s_build_thr.empty()) return true;
+  FinishBuild();
+  return false;
+}
 static void LoadPipelines() {
   std::vector<uint8_t> d;
   VkPipelineCacheCreateInfo ci = {VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
@@ -1157,17 +1260,14 @@ static void LoadPipelines() {
   }
   const size_t cache_bytes = ci.initialDataSize;
   if (!ReadFile(s_cache_dir + "vkpipes.bin", "VKP1", d) || d.size() % sizeof(PKey)) return;
-  const uint64_t t0 = NowNs();
-  int n = 0;
   for (size_t i = 0; i < d.size() / sizeof(PKey); ++i) {
     PKey k;
     std::memcpy(&k, d.data() + i * sizeof k, sizeof k);
     if (k.nattr > 16 || k.has_color > 1 || (k.sig & 0xFF) > kMaxVsSmp || ((k.sig >> 16) & 0xFF) > kMaxFsSmp) continue;
     const VkShaderModule vs = DiskModule(k.vs), fs = DiskModule(k.fs);
-    if (!vs || !fs || s_pipelines.count(k)) continue;
-    if (VkPipeline p = CreatePipeline(k, vs, fs)) { s_pipelines[k] = p; ++n; }
+    if (vs && fs) s_build.push_back({k, vs, fs, LayoutFor(k.sig).pipe, VK_NULL_HANDLE});
   }
-  Log("%d pipelines built at start-up in %.0f ms (driver cache %zu KB)", n, (NowNs() - t0) / 1e6, cache_bytes >> 10);
+  if (!s_build.empty()) StartBuild(cache_bytes);
 }
 
 // ============================================================ state applied to the command buffer
@@ -1213,17 +1313,22 @@ static Tex* FboDepth(GLuint fbo) {
   return nullptr;
 }
 static VkExtent2D s_rt_ext;
+static void DiagPass(const Tex* t);
 static bool BindTargets() {
   Tex* c = FboColor(g.draw_fbo);
   Tex* d = FboDepth(g.draw_fbo);
   if (c && !c->ok) c = nullptr;
+  if ((s_dg == 4 || s_dg == 6) && c && !g.depth_test && !s_clearing) d = nullptr;
   if (!c && !d) return false;
   if (c == &s_fb) s_fb_drawn = true;
   if (c) c->used_sub = s_sub;
   if (d) d->used_sub = s_sub;
   if (s_rendering && c == b.rt_color && d == b.rt_depth && !s_rt_changed) return true;
+  if (s_dg_pass && s_rendering && b.rt_color) DiagPass(b.rt_color);
   EndRendering();
   Sync(false);
+  if (c) c->used_sub = c->rt_sub = s_sub;
+  if (d) d->used_sub = s_sub;
   s_rt_changed = false;
   ++s_st_rt;
   VkRenderingAttachmentInfo ca = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO}, da = ca;
@@ -1417,9 +1522,10 @@ static bool PrepareDraw(VkPrimitiveTopology topo) {
   k.has_depth = b.rt_depth != nullptr;
   k.uint_rt = b.rt_color && b.rt_color->fmt == VK_FORMAT_R32G32B32A32_UINT;
   if (!b.pipe || std::memcmp(&k, &b.pkey, sizeof k)) {
+    if (!s_build.empty()) FinishBuild();
     auto it = s_pipelines.find(k);
     if (it == s_pipelines.end()) {
-      it = s_pipelines.emplace(k, CreatePipeline(k, vs->mod, fs->mod)).first;
+      it = s_pipelines.emplace(k, CreatePipeline(k, vs->mod, fs->mod, LayoutFor(k.sig).pipe)).first;
       ++s_pipe_unsaved;
     }
     if (!it->second) return false;
@@ -2082,12 +2188,15 @@ static void ClearMasked() {
   g = save;
 }
 static void Clear(GLbitfield mask) {
-  if (!BindTargets()) return;
+  s_clearing = true;
+  const bool bound = BindTargets();
+  s_clearing = false;
+  if (!bound) return;
   VkClearAttachment ca[2];
   uint32_t n = 0;
   if ((mask & GL_COLOR_BUFFER_BIT) && b.rt_color) {
     const uint8_t cm = CMask();
-    if (cm == 15) {
+    if (cm == 15 && s_dg != 3 && s_dg != 6) {
       ca[n].aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
       ca[n].colorAttachment = 0;
       std::memcpy(ca[n].clearValue.color.float32, g.clear_color, 16);
@@ -2248,7 +2357,7 @@ struct SwapImg { VkImage img; VkSemaphore rendered; };
 static std::vector<SwapImg> s_swimg;
 static VkSemaphore s_acq[4];
 static uint32_t s_acq_i = 0;
-static bool s_swap_stale = false;
+static bool s_swap_stale = false, s_swap_novsync = false;  // novsync: how the current swapchain was made
 #ifndef __SWITCH__
 static SDL_Window* s_win;
 #endif
@@ -2313,6 +2422,7 @@ static bool CreateSwapchain() {
   for (VkImage i : im) { SwapImg s = {i, VK_NULL_HANDLE}; vkCreateSemaphore(s_dev, &si, nullptr, &s.rendered); s_swimg.push_back(s); }
   s_swap_ext = e;
   s_swap_stale = false;
+  s_swap_novsync = !s_swap_interval;
   Log("swapchain %ux%u, %u images, format %d, %s", e.width, e.height, n, (int)pick.format, pm == VK_PRESENT_MODE_FIFO_KHR ? "FIFO" : "no vsync");
   return true;
 }
@@ -2546,8 +2656,102 @@ bool Init() {
   return true;
 }
 
+// ---- diagnostics (NWII_VK_DIAG=1)
+// File: text line "VKD1 <variant>", then per image "<kind> <id> <w> <h> <rendered>\n" + RGBA rows (row 0 first).
+struct DiagCopy { Alloc a; int w, h; };
+static std::vector<DiagCopy> s_dg_copies;
+static void DiagPass(const Tex* t) {
+  if (t->w < 512 || t == &s_fb) return;
+  const int w = (int)t->w * 27 / 64, h = (int)t->h * 9 / 64;  // the corner where the light maps are drawn
+  Alloc a = s_heaps[kHeapRead].Allocate((uint32_t)(w * h * 4), 256);
+  if (!a) return;
+  EndRendering();
+  Sync(true);
+  VkBufferImageCopy c = {};
+  c.bufferOffset = a.off;
+  c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+  c.imageExtent = {(uint32_t)w, (uint32_t)h, 1};
+  vkCmdCopyImageToBuffer(s_cmd, t->img, VK_IMAGE_LAYOUT_GENERAL, a.buf, 1, &c);
+  s_dirty_xfer = true;
+  s_dg_copies.push_back({a, w, h});
+}
+static void DiagWrite(int n) {
+  const uint64_t cur = s_sub;
+  const std::string path = s_cache_dir + "diag_" + std::to_string(n) + ".bin";
+  FILE* f = std::fopen(path.c_str(), "wb");
+  if (!f) { Log("diag: cannot write %s", path.c_str()); return; }
+  std::fprintf(f, "VKD1 %d\n", s_dg);
+  std::vector<uint8_t> px;
+  const State save = g;
+  GLuint fbo = 0;
+  GenFramebuffers(1, &fbo);
+  if (s_dg_pass) {
+    Finish();
+    for (size_t i = 0; i < s_dg_copies.size(); ++i) {
+      DiagCopy& c = s_dg_copies[i];
+      std::fprintf(f, "P %d %d %d 1\n", (int)i, c.w, c.h);
+      std::fwrite(c.a.cpu, 1, (size_t)c.w * c.h * 4, f);
+      s_heaps[kHeapRead].Free(c.a);
+    }
+    s_dg_copies.clear();
+  }
+  std::vector<GLuint> ids;
+  for (size_t i = 1; i < s_texs.v.size(); ++i) {
+    Tex* t = s_texs.v[i].get();
+    if (t && t->ok && t->fmt == VK_FORMAT_R8G8B8A8_UNORM && t->w <= 160 && t->h <= 160 && (t->used_sub == cur || s_dg == 2)) ids.push_back((GLuint)i);
+  }
+  g.read_fbo = fbo;
+  g.pack_buf = 0;
+  g.pack_align = 1;
+  for (GLuint id : ids) {
+    Tex* t = s_texs.Get(id);
+    s_fbos.Get(fbo)->color = id;
+    px.resize((size_t)t->w * t->h * 4);
+    const bool rt = t->rt_sub == cur;
+    ReadPixels(0, 0, (GLsizei)t->w, (GLsizei)t->h, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+    std::fprintf(f, "T %u %u %u %d\n", id, t->w, t->h, rt);
+    std::fwrite(px.data(), 1, px.size(), f);
+  }
+  g.read_fbo = 0;
+  px.resize((size_t)s_fb.w * s_fb.h * 4);
+  ReadPixels(0, 0, (GLsizei)s_fb.w, (GLsizei)s_fb.h, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+  std::vector<uint8_t> half;
+  for (uint32_t y = 0; y + 1 < s_fb.h; y += 2)
+    for (uint32_t x = 0; x + 1 < s_fb.w; x += 2) half.insert(half.end(), &px[((size_t)y * s_fb.w + x) * 4], &px[((size_t)y * s_fb.w + x) * 4] + 4);
+  std::fprintf(f, "F 0 %u %u 1\n", s_fb.w / 2, s_fb.h / 2);
+  std::fwrite(half.data(), 1, half.size(), f);
+  std::fclose(f);
+  DeleteFramebuffers(1, &fbo);
+  g = save;
+  Log("diag: variant %d, %d small textures -> %s", s_dg, (int)ids.size(), path.c_str());
+}
+static void DiagFrame() {
+  static const bool on = [] { const char* e = std::getenv("NWII_VK_DIAG"); return e && *e == '1'; }();
+  static int phase = -1, wait = 0;
+  constexpr int kPhases = 8, kFrames = 45;  // 0..6 = the variants, 7 = normal + the EFB corner after every pass
+  if (!on || phase >= kPhases) return;
+  int maps = 0;
+  for (auto& t : s_texs.v) if (t && t->ok && t->w <= 160 && t->h == t->w && t->rt_sub + (s_dg == 2 ? 200 : 0) >= s_sub) ++maps;
+  if (maps < 12) { wait = 0; return; }  // not a screen with light maps
+  if (phase < 0) {
+    if (++wait < 240) return;  // 4 s on it: the title has finished fading in
+    phase = 0;
+    wait = 0;
+  }
+  ++wait;
+  if (phase == 7 && wait == kFrames - 1) s_dg_pass = true;
+  if (wait < kFrames) return;
+  DiagWrite(phase);
+  s_dg_pass = false;
+  wait = 0;
+  ++phase;
+  s_dg = phase < 7 ? phase : 0;
+  if (phase == kPhases) Log("diag: finished");
+}
+
 void SwapBuffers() {
   if (!s_active) return;
+  DiagFrame();
   if (!s_fb_drawn) {  // nothing drawn to framebuffer 0 this frame: black
     const State save = g;
     g.draw_fbo = 0;
@@ -2563,7 +2767,11 @@ void SwapBuffers() {
   bool present = false;
   VkSemaphore acq = VK_NULL_HANDLE;
   if (s_surf) {
+    static int differ = 0;
+    differ = (s_swap_interval == 0) != s_swap_novsync ? differ + 1 : 0;
+    if (differ >= 4) s_swap_stale = true;
     if (!s_swap || s_swap_stale) {
+      differ = 0;
       Finish();
       CreateSwapchain();
     }
@@ -2643,7 +2851,7 @@ void SwapBuffers() {
         "acquire %.0f us; %d shaders compiled (%.0f ms), %d pipelines (%.0f ms); GPU memory %llu MB (in use: data %.1f, read %.1f, images %.1f)",
         (unsigned long long)frames, 600e9 / (double)(now - t_win), s_draws / 600.0, us(s_st_draw_ns), s_st_push_bytes / 600.0 / 1024.0,
         s_st_barriers / 600.0, s_st_rt / 600.0, s_submits / 600.0, us(s_st_submit_ns), us(s_st_acquire_ns), s_compiles, s_compile_us / 1000.0,
-        s_pipe_n, s_pipe_us / 1000.0, (unsigned long long)((s_heaps[0].total + s_heaps[1].total + s_heaps[2].total) >> 20),
+        s_pipe_n.load(), s_pipe_us.load() / 1000.0, (unsigned long long)((s_heaps[0].total + s_heaps[1].total + s_heaps[2].total) >> 20),
         s_heaps[0].used / 1048576.0, s_heaps[1].used / 1048576.0, s_heaps[2].used / 1048576.0);
     t_win = now;
     s_draws = s_st_draw_ns = s_st_push_bytes = s_st_barriers = s_st_rt = s_submits = s_st_submit_ns = s_st_acquire_ns = 0;
@@ -2651,14 +2859,16 @@ void SwapBuffers() {
 }
 
 void GetDrawableSize(int* w, int* h) { *w = kFbW; *h = kFbH; }
-void SetSwapInterval(int i) { if ((i == 0) != (s_swap_interval == 0)) s_swap_stale = true; s_swap_interval = i; }
+// The loading bar asks for interval 0 around each of its swaps: only a change that lasts recreates the swapchain
+// (recreating it twice per step made the bar flicker on Switch 2). See SwapBuffers.
+void SetSwapInterval(int i) { s_swap_interval = i; }
 void Shutdown() {
   if (!s_dev) {  // start-up failed before the device: release the display so that a message can be shown
     if (s_surf) vkDestroySurfaceKHR(s_inst, s_surf, nullptr);
     s_surf = VK_NULL_HANDLE;
     return;
   }
-  if (s_active) { Finish(); SavePipelines(); }
+  if (s_active) { FinishBuild(); Finish(); SavePipelines(); }
   s_active = false;
   vkDeviceWaitIdle(s_dev);
   // the display must be handed back clean (hbmenu uses it next); the rest goes with the process
