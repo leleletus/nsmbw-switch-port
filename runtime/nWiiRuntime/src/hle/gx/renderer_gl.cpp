@@ -4801,7 +4801,7 @@ static void EmitPrimitive(const GXCommand &cmd) {
 // through transform feedback and compared with the CPU path value by value.
 namespace xf {
 constexpr uint32_t kArenaUnits = (24u << 20) / 16;  // 24 MB of display-list vertices
-constexpr uint32_t kRingUnits = (24u << 20) / 16;   // 24 MB ring (~10+ world-map frames)
+constexpr uint32_t kRingUnits = (16u << 20) / 16;   // 16 MB ring (~7 world-map frames; r10: was 24)
 constexpr uint64_t kBatchCapUnits = (2u << 20) / 16;  // a batch past ~2 MB is drawn early
 constexpr int kClasses = 69;
 static int s_variant = 0;

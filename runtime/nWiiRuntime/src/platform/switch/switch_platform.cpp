@@ -54,7 +54,77 @@ std::string g_game_dir, g_config, g_env_file;
 
 // Written when the config file is missing. [hle] sched_lock_offset is read at
 // run time and the game hangs without it.
-constexpr const char *kDefaultToml =
+// The program's own language (config.toml comments and message screens):
+// English, or Spanish when the console is set to Spanish. The game's language
+// is a separate setting ([system] language, config.cpp).
+bool ui_spanish() {
+  static const bool es = [] {
+    bool v = false;
+    if (R_SUCCEEDED(setInitialize())) {
+      u64 code = 0;
+      SetLanguage sl;
+      if (R_SUCCEEDED(setGetSystemLanguage(&code)) && R_SUCCEEDED(setMakeLanguage(code, &sl)))
+        v = sl == SetLanguage_ES || sl == SetLanguage_ES419;
+      setExit();
+    }
+    return v;
+  }();
+  return es;
+}
+inline const char *tr(const char *en, const char *es) { return ui_spanish() ? es : en; }
+
+constexpr const char *kDefaultTomlEn =
+    "# NSMBWnx settings (delete this file to get the defaults back)\n"
+    "#\n"
+    "# Game folder (everything next to the .nro):\n"
+    "#   data/   your own extracted NSMBW USA disc (SMNE01): data/sys and data/files\n"
+    "#   save/   saved games (copy it to keep a backup)\n"
+    "#   cache/  prepared graphics (safe to delete)\n"
+    "#   logs/   logs for bug reports\n"
+    "\n"
+    "[system]\n"
+    "language = \"auto\"        # auto = the console's language, or \"en\" / \"es\" / \"fr\"\n"
+    "\n"
+    "[input]\n"
+    "players = 4               # how many players can connect (1-4)\n"
+    "joycon_mode = \"auto\"      # auto = P1 with a Joy-Con pair, P2-4 with a single one;\n"
+    "                          # \"single\" = one player per Joy-Con; \"pair\" = L+R together\n"
+    "nx_controller_applet = true  # open the controller applet from \"Add controller\"\n"
+    "mode = 6                  # do not change\n"
+    "\n"
+    "[switch]\n"
+    "motion = true             # tilt/shake by moving the controller (false = buttons only)\n"
+    "tilt_invert = false       # true = reversed tilt\n"
+#ifdef __SWITCH2__
+    "cpu_boost = true          # faster CPU clock while playing (1100 -> 1523 MHz)\n"
+#else
+    "cpu_mhz = 1224            # CPU clock requested from sys-clk if installed (0 = do not ask;\n"
+    "                          # 1020 1122 1224 1326 1428 1581 1683 1785)\n"
+#endif
+    "\n"
+    "[graphics]\n"
+#ifdef __SWITCH2__
+    "# Internal resolution: \"auto\" = \"1080p\". 1 = the Wii's own (640x528, lightest); any number\n"
+    "# from 1 to 4 or \"720p\"/\"1080p\" also works. Higher = sharper and more GPU work.\n"
+#else
+    "# Internal resolution: \"auto\" = \"720p\" in handheld and \"1080p\" in the dock (1:1 with the\n"
+    "# screen). 1 = the Wii's own (640x528, lightest); any number from 1 to 4 (\"1.3636\", \"1.5\",\n"
+    "# 2...) or \"720p\"/\"1080p\" also works. Higher = sharper and more GPU work.\n"
+#endif
+    "internal_resolution = \"auto\"\n"
+    "# Handheld mode only (remove the # to use it): for example 1 if the GPU cannot keep up.\n"
+    "#internal_resolution_handheld = 1\n"
+    "window_width = 1280       # do not change\n"
+    "window_height = 720       # do not change\n"
+    "vsync = true              # do not change\n"
+    "\n"
+    "# ---- do not change ----\n"
+    "[game]\n"
+    "id = \"SMNE01\"\n"
+    "\n"
+    "[hle]\n"
+    "sched_lock_offset = 0x4F80   # required: the game hangs without it\n";
+constexpr const char *kDefaultTomlEs =
     "# NSMBWnx: configuración (si borras este archivo, se vuelve a crear así)\n"
     "#\n"
     "# Carpeta del juego (todo junto al .nro):\n"
@@ -75,19 +145,27 @@ constexpr const char *kDefaultToml =
     "\n"
     "[switch]\n"
     "motion = true             # inclinar/sacudir girando el mando (false = solo botones)\n"
-    "tilt_invert = false       # true = inclinación al revés (antes de m6r hacía falta true;\n"
-    "                          # ya viene corregida: déjalo en false)\n"
+    "tilt_invert = false       # true = inclinación al revés\n"
+#ifdef __SWITCH2__
+    "cpu_boost = true          # CPU más rápida mientras juegas (1100 -> 1523 MHz)\n"
+#else
     "cpu_mhz = 1224            # CPU que se pide a sys-clk si está instalado (0 = no pedir;\n"
-    "                          # 1020 1122 1224 1326 1428 1581 1683 1785)\n"    "\n"
+    "                          # 1020 1122 1224 1326 1428 1581 1683 1785)\n"
+#endif
+    "\n"
     "[graphics]\n"
+#ifdef __SWITCH2__
+    "# Resolución interna: \"auto\" = \"1080p\". 1 = la de la Wii (640x528, lo más ligero); también\n"
+    "# vale cualquier número entre 1 y 4 o \"720p\"/\"1080p\". Más alto = más nítido y más GPU.\n"
+#else
     "# Resolución interna: \"auto\" = \"720p\" en portátil y \"1080p\" en el dock (la imagen del\n"
     "# juego sale 1:1 en la pantalla). 1 = la de la Wii (640x528, lo más ligero); también vale\n"
     "# cualquier número entre 1 y 4 (\"1.3636\", \"1.5\", 2...) o \"720p\"/\"1080p\". Más alto = más\n"
     "# nítido y más trabajo de GPU. Un valor aquí vale para los dos modos.\n"
+#endif
     "internal_resolution = \"auto\"\n"
     "# Solo en modo portátil (quítale el # para usarla): por ejemplo 1 si la GPU no llega.\n"
     "#internal_resolution_handheld = 1\n"
-    "backend = \"opengl\"        # no tocar\n"
     "window_width = 1280       # no tocar\n"
     "window_height = 720       # no tocar\n"
     "vsync = true              # no tocar\n"
@@ -236,7 +314,7 @@ std::atomic<uint64_t> st_bg_n{0}, st_bg_sum_ticks{0}, st_bg_max_ticks{0}, st_bg_
 void logbg_main(void *) {
   u64 allowed = 0;
   svcGetInfo(&allowed, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0);
-  if (allowed & 4) svcSetThreadCoreMask(CUR_THREAD_HANDLE, 2, (u32)(allowed & 7));
+  if (allowed & (1u << kCoreLog)) svcSetThreadCoreMask(CUR_THREAD_HANDLE, kCoreLog, (u32)(allowed & ((1u << kNumCores) - 1)));
   while (!g_logbg_quit.load(std::memory_order_relaxed)) {
     {
       std::unique_lock<std::mutex> lk(g_logbg_mx);
@@ -379,6 +457,7 @@ void load_switch_options() {
     flag(sw, "motion", "NWII_NX_NO_MOTION", false);
     flag(sw, "tilt_invert", "NWII_NX_TILT_INVERT", true);
     flag(sw, "fps_overlay", "NWII_FPS_OVERLAY", true);  // r10: on-screen fps / frame time / thread load
+    flag(sw, "cpu_boost", "NWII_NX_CPUBOOST", true);
     // m6r: CPU MHz asked from sys-clk (sysclk_client.cpp); 0 = none
     if (auto v = sw["cpu_mhz"].value<int64_t>()) apply_env("NWII_NX_CPU_MHZ", std::to_string(*v));
   }
@@ -467,6 +546,7 @@ void make_dirs_for(const std::string &file_prefix) {
 // Text screen (libnx console) shown before SDL owns the display. Returns true
 // to continue (A) and false to quit (+, or the system asked us to exit).
 bool message_screen(const std::string &text, bool allow_continue) {
+  svcOutputDebugString(text.c_str(), text.size());
   const devoptab_t *saved_out = devoptab_list[STD_OUT];
   consoleInit(nullptr);
   padConfigureInput(1, HidNpadStyleSet_NpadStandard);
@@ -475,8 +555,8 @@ bool message_screen(const std::string &text, bool allow_continue) {
 
   std::printf("\n  NSMBW Recomp\n  ------------\n\n%s\n\n", text.c_str());
   if (allow_continue)
-    std::printf("  A: continuar de todos modos / continue anyway\n");
-  std::printf("  +: salir / exit\n");
+    std::printf("  A: %s\n", tr("continue anyway", "continuar de todos modos"));
+  std::printf("  +: %s\n", tr("exit", "salir"));
   std::fflush(stdout);
 
   bool cont = false;
@@ -500,14 +580,14 @@ bool check_game_files() {
   if (!file_exists(dol.c_str()) ||
       !file_exists((g_game_dir + "/files").c_str())) {
     message_screen(
-        "  No se encontraron los archivos del juego.\n"
-        "  Copia las carpetas sys/ y files/ de tu disco\n"
-        "  New Super Mario Bros. Wii (USA, SMNE01) a:\n"
-        "      " + g_game_dir + "/sys\n"
-        "      " + g_game_dir + "/files\n"
-        "\n"
-        "  Game files not found. Copy sys/ and files/ of your\n"
-        "  NSMBW (USA, SMNE01) disc to " + g_game_dir + "/.",
+        std::string(tr("  Game files not found.\n"
+                       "  Copy the sys/ and files/ folders of your own\n"
+                       "  New Super Mario Bros. Wii disc (USA, SMNE01) to:\n",
+                       "  No se encontraron los archivos del juego.\n"
+                       "  Copia las carpetas sys/ y files/ de tu disco\n"
+                       "  New Super Mario Bros. Wii (USA, SMNE01) a:\n")) +
+            "      " + g_game_dir + "/sys\n"
+            "      " + g_game_dir + "/files",
         false);
     return false;
   }
@@ -533,11 +613,12 @@ bool check_game_files() {
       std::cerr << "[NX] main.dol sha256 " << hex << " != expected "
                 << NWII_NX_EXPECTED_DOL_SHA256 << std::endl;
       return message_screen(
-          "  Tu main.dol no es el de NSMBW USA (SMNE01, revision 1)\n"
-          "  con el que se genero este port: el juego fallaria.\n"
-          "  Revisa que sea el disco americano (SMNE01).\n\n"
-          "  main.dol does not match NSMBW USA (SMNE01 rev 1),\n"
-          "  the version this port was built from.",
+          tr("  Your main.dol is not the one of NSMBW USA (SMNE01,\n"
+             "  revision 1) this port was built from: the game would\n"
+             "  crash. Check that it is the American disc (SMNE01).",
+             "  Tu main.dol no es el de NSMBW USA (SMNE01, revision 1)\n"
+             "  con el que se genero este port: el juego fallaria.\n"
+             "  Revisa que sea el disco americano (SMNE01)."),
           true);
     }
   }
@@ -606,13 +687,15 @@ bool check_memory() {
   char text[512];
   std::snprintf(
       text, sizeof text,
-      "  Modo applet (abierto desde el Album): solo hay %llu MB de memoria\n"
-      "  y el juego necesita unos %llu MB. Abrelo manteniendo R al iniciar\n"
-      "  cualquier juego (\"title takeover\") para tener toda la memoria.\n\n"
-      "  Applet mode: only %llu MB of memory. Launch it by holding R while\n"
-      "  starting any game (title takeover) to get the full memory.",
-      (unsigned long long)(total >> 20), (unsigned long long)(kMinMemory >> 20),
-      (unsigned long long)(total >> 20));
+      tr("  Applet mode (opened from the Album): only %llu MB of\n"
+         "  memory, and the game needs about %llu MB. Launch it by\n"
+         "  holding R while starting any game (\"title takeover\")\n"
+         "  to get the full memory.",
+         "  Modo applet (abierto desde el Album): solo hay %llu MB de\n"
+         "  memoria y el juego necesita unos %llu MB. Abrelo manteniendo\n"
+         "  R al iniciar cualquier juego (\"title takeover\") para tener\n"
+         "  toda la memoria."),
+      (unsigned long long)(total >> 20), (unsigned long long)(kMinMemory >> 20));
   return message_screen(text, true);
 }
 
@@ -652,12 +735,17 @@ void setup_logging() {
   }
 }
 
+#ifdef __SWITCH2__
+#define NWII_NX_NAME "Switch 2"
+#else
+#define NWII_NX_NAME "Switch"
+#endif
 void log_header() {
   const char *mode_name = g_log_mode == LogMode::File     ? "file"
                           : g_log_mode == LogMode::Nxlink ? "nxlink"
                                                           : "quiet";
   std::printf(
-      "[NX] NSMBW Recomp (Switch) built " __DATE__ " " __TIME__
+      "[NX] NSMBW Recomp (" NWII_NX_NAME ") built " __DATE__ " " __TIME__
       "\n[NX] applet type %d (%s), operation mode %s, log %s\n"
       "[NX] NWII_REALTIME=%s\n",
       (int)appletGetAppletType(), is_application() ? "application" : "applet",
@@ -703,7 +791,15 @@ void choose_root(int argc, char **argv) {
 
 void nx_fast_new_link();  // switch_alloc.cpp
 
+// Start-up steps to the debug console (Atmosphere / emulator log): the only trace left when it stops before the log file.
+void boot_step(const char *step) {
+  char t[96];
+  const int n = std::snprintf(t, sizeof t, "[NSMBWnx] %s", step);
+  svcOutputDebugString(t, (u64)n);
+}
+
 bool early_init(int *argc, char ***argv) {
+  boot_step("start");
   choose_root(*argc, *argv);
   note_thread(kThreadMain);
   clkrstInitialize();  // r10b: the fps_log line reports the real CPU/GPU clocks
@@ -730,15 +826,22 @@ bool early_init(int *argc, char ***argv) {
 
   if (!file_exists(g_config.c_str())) {
     if (FILE *f = std::fopen(g_config.c_str(), "w")) {
-      std::fputs(kDefaultToml, f);
+      std::fputs(ui_spanish() ? kDefaultTomlEs : kDefaultTomlEn, f);
       std::fclose(f);
     }
   }
+#ifdef __SWITCH2__
+  // Boost: CPU 1100 -> 1523 MHz, GPU 561 -> 306 MHz (measured). The game is limited by the CPU and that GPU is still
+  // several times the Switch 1's. config.toml [switch] cpu_boost = false turns it off.
+  setenv("NWII_NX_CPUBOOST", "1", 1);
+#endif
+  boot_step("config.toml ready");
   load_switch_options();
   load_env_file();
   if (const char *dump = std::getenv("NWII_XFBDUMP")) make_dirs_for(dump);
   if (const char *shot = std::getenv("NWII_SCREENSHOT")) make_dirs_for(shot);
 
+  boot_step("options read");
   setup_logging();
   log_header();
   // R8 thread layout (homebrew gets cores 0-2): main = render + GX + audio
@@ -753,11 +856,13 @@ bool early_init(int *argc, char ***argv) {
                 R_SUCCEEDED(rc) ? "ok" : "failed", (unsigned long long)allowed);
   }
 
+  boot_step("log open");
   profiler_start();  // debug.toml profile = true
 
   if (!check_game_files()) return false;
   if (!check_memory()) return false;
 
+  boot_step("game files and memory ok");
   // Opt-in: CPU at 1785 MHz (the GPU drops to 76.8 MHz while boosted).
   if (env_on("NWII_NX_CPUBOOST")) {
     Result rc = appletSetCpuBoostMode(ApmCpuBoostMode_FastLoad);
@@ -765,7 +870,9 @@ bool early_init(int *argc, char ***argv) {
   }
   // m6r: if sys-clk is installed, ask it for cpu_mhz (default 1224) while the
   // game runs; removed in shutdown()/atexit. Quietly nothing otherwise.
+#ifndef __SWITCH2__  // there is no sys-clk on kaiHEN
   sysclk_start();
+#endif
   return true;
 }
 
@@ -867,6 +974,7 @@ void frame_tick() {
   static uint64_t last_frames = 0;
   static uint64_t host_frames = 0;
   ++host_frames;
+  if (static bool told = false; !told) { told = true; boot_step("first frame"); }
   const clk::time_point now = clk::now();
 
   if (g_log_mode == LogMode::File &&
@@ -941,13 +1049,28 @@ void c38_sink_flush() {
 }
 
 void shutdown() {
+#ifdef __SWITCH2__
+  if (env_on("NWII_NX_CPUBOOST")) appletSetCpuBoostMode(ApmCpuBoostMode_Normal);
+#else
   sysclk_stop();  // m6r: give the CPU back to sys-clk's own profile
+#endif
   rumble(false);
   std::fflush(stdout);
   std::fflush(stderr);
   logbg_stop();  // r41m NWII_M_LOGBG (close() vacía lo pendiente)
   g_out_sink.close();
   g_err_sink.close();
+}
+
+void graphics_failed() {
+  shutdown();
+  message_screen(std::string(tr("  The graphics driver could not start.\n"
+                                "  Close the program, restart the console and try again.\n"
+                                "  If it keeps happening, send the files of this folder:\n",
+                                "  No se pudo iniciar el controlador de graficos.\n"
+                                "  Cierra el programa, reinicia la consola y prueba otra vez.\n"
+                                "  Si sigue pasando, envia los archivos de esta carpeta:\n")) +
+                     "    " + g_root + "/logs", false);
 }
 
 }  // namespace nwii::runtime::nx

@@ -1,0 +1,23 @@
+# Switch 2 build
+
+Native Switch 2 homebrew (kaiHEN, libounce) with a **direct Vulkan 1.3 renderer**
+(`runtime/nWiiRuntime/src/hle/gx/dk/vkgl.cpp`). The earlier Switch 2 build drew with OpenGL through Zink, which translated every
+call to Vulkan and drew parts of some scenes in black; this one contains no OpenGL driver.
+
+**Status: experimental.** The renderer is checked on PC against the OpenGL one (desert, water, sky, clouds, world 1-1). It has
+not been verified on a console yet. Current emulators cannot run it: they do not support homebrew Vulkan on Switch 2.
+
+## Build
+
+1. Build the Switch 1 `.nro` first with [`tools/construir_nro`](../tools/construir_nro). It generates the game code from your disc.
+2. Build the toolchain image: `git clone https://github.com/ouncebrew/ounce-devkit && podman build -t ounce-devkit ounce-devkit`
+3. `switch2/build.sh <work folder of construir_nro> <your SMNE01 folder>`
+
+Copy the result to the SD card as `/switch/NSMBWnx/NSMBWnx.nro`, next to `data/sys` and `data/files`.
+
+## Notes
+
+- `cold_gen.py` marks the functions that never ran in the console profile as cold, so they are built for size: less RAM.
+- There is no fastmem: kaiHEN does not deliver memory faults to homebrew.
+- Threads: render, game CPU, audio mixer, GX worker, sound CPU and audio output each ask for a core of their own, and
+  share cores when the title used to launch the homebrew menu allows fewer.

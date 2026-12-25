@@ -277,7 +277,7 @@ bool audio_start() {
   // every other thread of the process, so a busy core never delays a refill.
   u64 allowed = 0;
   svcGetInfo(&allowed, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0);
-  o.core = (allowed & 4) ? 2 : -2;
+  o.core = (allowed & (1u << kCoreAudioOut)) ? kCoreAudioOut : (allowed & 4) ? 2 : -2;
   for (int prio : {0x2B, 0x2C}) {
     rc = threadCreate(&o.thread, audio_thread, nullptr, nullptr, 64 * 1024, prio, o.core);
     if (R_SUCCEEDED(rc)) {

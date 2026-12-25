@@ -3,7 +3,7 @@
 #include "dkgl.h"
 #include <SDL.h>
 
-#ifdef __SWITCH__
+#ifdef NWII_DKGL
 void* GX_GLProc(const char* name) {
   return dkgl::Active() ? dkgl::GetProcAddress(name) : SDL_GL_GetProcAddress(name);
 }
@@ -13,7 +13,7 @@ void* GX_GLProc(const char* name) { return SDL_GL_GetProcAddress(name); }
 bool GX_DkActive() { return false; }
 #endif
 
-#ifdef __SWITCH__
+#ifdef NWII_DKGL
 static int s_dk_interval = 1;
 SDL_Window* GX_HostWindow() {
   static int dummy;

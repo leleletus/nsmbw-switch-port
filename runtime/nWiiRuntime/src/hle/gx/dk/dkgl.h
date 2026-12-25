@@ -3,7 +3,12 @@
 // main.cpp), implementado sobre deko3d. Se instala como "driver" de glad: con backend deko3d, main.cpp llama
 // gladLoadGLLoader(dkgl::GetProcAddress) en vez de SDL_GL_GetProcAddress, y todas las llamadas gl* del
 // runtime (punteros de glad) van a dkgl sin cambiar el código del renderer. Ver r9/r15dk/DISENO_DEKO3D.md §3.
-// Solo Switch (__SWITCH__).
+// Two implementations of this interface, one per console, both without an OpenGL driver:
+//   dkgl.cpp  deko3d       Switch 1
+//   vkgl.cpp  Vulkan 1.3   Switch 2 and PC (built with NWII_VULKAN)
+#if defined(__SWITCH__) || defined(NWII_VULKAN)
+#define NWII_DKGL 1
+#endif
 namespace dkgl {
 
 // Crea el dispositivo deko3d, la cola, la memoria y el swapchain sobre nwindowGetDefault() (que nadie más

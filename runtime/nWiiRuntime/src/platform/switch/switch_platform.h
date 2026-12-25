@@ -13,6 +13,15 @@
 
 namespace nwii::runtime::nx {
 
+// Thread layout. Switch 1 gives homebrew cores 0-2: render on 0, the recompiled CPU on 1 and everything else on 2.
+// Switch 2 gives six equal cores (mask 0x3F, measured): one for each heavy thread, so nothing waits for a core.
+#ifdef __SWITCH2__
+constexpr int kNumCores = 6, kCoreAx = 2, kCoreGxWorker = 3, kCoreSound = 4, kCoreAudioOut = 5, kCoreLog = 5;
+#else
+constexpr int kNumCores = 3, kCoreAx = 2, kCoreGxWorker = 2, kCoreSound = 2, kCoreAudioOut = 2, kCoreLog = 2;
+#endif
+
+
 // First thing in main(): default argv, env.txt, log sinks, sanity checks of
 // the game files and memory (with an on-screen message when something is
 // wrong). Returns false when the user chose to quit from such a message.
@@ -46,5 +55,9 @@ void c38_sink_flush();
 
 // At exit: stop rumble, flush and close logs.
 void shutdown();
+// Start-up marker for the system debug log (Atmosphere / emulator), before there is a log file.
+void boot_step(const char *step);
+// Closes the logs and tells the user, on screen, that the graphics driver did not start.
+void graphics_failed();
 
 }  // namespace nwii::runtime::nx

@@ -1577,8 +1577,6 @@ NWII_FORCEINLINE void psq_st_fast(CPUContext &ctx, MemView &mv, uint32_t S, uint
   }
   ctx.psq_store(S, ea, W, I);
 }
-  ctx.psq_store(S, ea, W, I);
-}
 #endif
 // listed MMIO psq_st sites (gather pipe): straight to the out-of-line path
 NWII_FORCEINLINE void psq_st_io(CPUContext &ctx, MemView &, uint32_t S, uint32_t ea, uint32_t W, uint32_t I) {

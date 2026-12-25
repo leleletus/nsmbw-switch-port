@@ -2777,10 +2777,10 @@ static void WorkerMain() {
         u64 allowed = 0;
         svcGetInfo(&allowed, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0);
         const char *ce = std::getenv("NWII_RENDER_WORKER_CORE");
-        const int want = ce ? std::atoi(ce) : 2;
+        const int want = ce ? std::atoi(ce) : nwii::runtime::nx::kCoreGxWorker;
         int core = -1;
         for (int c : {want, 2, 0})
-            if (c >= 0 && c < 3 && (allowed & (1ull << c)) &&
+            if (c >= 0 && c < nwii::runtime::nx::kNumCores && (allowed & (1ull << c)) &&
                 R_SUCCEEDED(svcSetThreadCoreMask(CUR_THREAD_HANDLE, c, 1u << c))) {
                 core = c;
                 break;

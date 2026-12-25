@@ -136,6 +136,11 @@ void Config::load(const std::string& filepath) {
                 backend = Backend::OpenGL;
                 setenv("NWII_BACKEND", "deko3d", 0);
                 std::cout << "[Config] Backend set to deko3d (Switch; OpenGL elsewhere)." << std::endl;
+            } else if (*back == "Vulkan" || *back == "vulkan" || *back == "vk") {
+                // same path as deko3d (dkgl.h), implemented on Vulkan: Switch 2 and PC
+                backend = Backend::OpenGL;
+                setenv("NWII_BACKEND", "vulkan", 0);
+                std::cout << "[Config] Backend set to Vulkan." << std::endl;
             } else {
                 backend = Backend::OpenGL;
                 std::cout << "[Config] Backend set to OpenGL." << std::endl;

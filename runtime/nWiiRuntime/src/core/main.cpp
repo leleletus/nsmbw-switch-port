@@ -30,12 +30,12 @@
 #include "runtime/gx_state.h"
 #include "runtime/hw/hw.h"
 
+#include "../hle/gx/dk/dkgl.h"  // backends without an OpenGL driver: deko3d, Vulkan
 #ifdef __SWITCH__
 #include <pthread.h>
 #include <switch.h>
 #include "../platform/switch/switch_platform.h"
 #include "../platform/switch/switch_audio.h"
-#include "../hle/gx/dk/dkgl.h"  // r15dk: backend deko3d
 #endif
 #if defined(__linux__)
 #include <pthread.h>
@@ -79,19 +79,19 @@ extern "C" void run_game(nwii::runtime::CPUContext &ctx);
 // before any swap showed them.
 uint64_t g_stat_presented = 0, g_stat_repeats = 0, g_stat_unshown = 0;
 
+// Host stack of the game CPU thread. All of it is real memory on Horizon (no
+// lazy pages), and generated code unwinds it before it runs out
+// (native_stack_ok), so it is the same 8 MiB as on Linux. Until r10: 32 MiB.
+constexpr uintptr_t kCpuThreadStack = 8u << 20;
+
 void cpu_thread_func(nwii::runtime::CPUContext *ctx) {
 #ifndef __SWITCH__
   nwii::runtime::s2::pc_sched(1);  // r38c: NWII_C_PCSCHED (solo PC)
 #endif
   nwii::runtime::g_ctx_ptr = ctx;
   {
-    // Leave 1 MiB of headroom below the guest call chain (stack: 8 MiB for a
-    // Linux std::thread, 32 MiB for the Switch pthread created below).
-#ifdef __SWITCH__
-    constexpr uintptr_t kStack = 32u << 20;
-#else
-    constexpr uintptr_t kStack = 8u << 20;
-#endif
+    // Leave 1 MiB of headroom below the guest call chain.
+    constexpr uintptr_t kStack = kCpuThreadStack;
     char top;
     // R9 guestloop: red zone [lo, lo + span] (r8: sp <= limit fails).
     const uintptr_t limit = (uintptr_t)&top - (kStack - (1u << 20));
@@ -133,13 +133,13 @@ void GX_PresentBlit(unsigned src, int sx0, int sy0, int sx1, int sy1, int dx0,
 // NWII_BACKEND=deko3d en debug.toml. dkgl implementa el GL del runtime sobre deko3d y se carga en glad.
 static bool g_use_dk = false;
 static void HostDrawableSize(SDL_Window *win, int *w, int *h) {
-#ifdef __SWITCH__
+#ifdef NWII_DKGL
   if (g_use_dk) { dkgl::GetDrawableSize(w, h); return; }
 #endif
   SDL_GL_GetDrawableSize(win, w, h);
 }
 static void HostSwap(SDL_Window *win) {
-#ifdef __SWITCH__
+#ifdef NWII_DKGL
   if (g_use_dk) { dkgl::SwapBuffers(); return; }
 #endif
   SDL_GL_SwapWindow(win);
@@ -185,7 +185,11 @@ static float DesiredInternalScale(SDL_Window *win) {
   const bool docked = appletGetOperationMode() == AppletOperationMode_Console;
   if (!docked && env.kind == res::Spec::Unset && res::g_cfg[1].kind != res::Spec::Unset)
     want = res::g_cfg[1];
+#ifdef __SWITCH2__
+  auto_lines = 1080.0f;  // its own screen is 1080p too
+#else
   auto_lines = docked ? 1080.0f : 720.0f;
+#endif
 #else
   int w = 0, h = 0;
   if (win) HostDrawableSize(win, &w, &h);
@@ -360,6 +364,9 @@ int main(int argc, char **argv) {
       std::cerr << "SDL_Init failed: " << SDL_GetError() << "\n";
       return 1;
     }
+#ifdef __SWITCH__
+    nwii::runtime::nx::boot_step("SDL ready");
+#endif
 
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 2);
@@ -389,32 +396,53 @@ int main(int argc, char **argv) {
                         SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
 #endif
     bool use_gl = (nwii::runtime::Config::get().backend == nwii::runtime::Backend::OpenGL);
-#ifdef __SWITCH__
+#ifdef NWII_DKGL
     {
       const char *be = std::getenv("NWII_BACKEND");
+#if defined(NWII_VULKAN) && defined(__SWITCH__)
+      (void)be;  // Switch 2: Vulkan is the only backend, there is no OpenGL driver in the NRO
+      use_gl = g_use_dk = true;
+#elif defined(NWII_VULKAN)
+      g_use_dk = use_gl && be && (!std::strcmp(be, "vulkan") || !std::strcmp(be, "vk"));
+#else
       g_use_dk = use_gl && be && (!std::strcmp(be, "deko3d") || !std::strcmp(be, "dk"));
+#endif
     }
 #endif
     uint32_t window_flags = SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
     extern void GX_SetWindow(void *);
-#ifdef __SWITCH__
+#ifdef NWII_DKGL
     if (g_use_dk) {
       // r15dk: deko3d toma la ventana nativa (nwindowGetDefault) con su swapchain. NO se crea ventana SDL:
       // el driver Switch de SDL configura esa misma ventana (dimensiones/EGL) y entonces dkSwapchainCreate
       // falla, y en deko3d cualquier error es fatal (applet de error). SDL sigue para eventos y audio.
-      std::cout << "[GL] NWII_BACKEND=deko3d" << std::endl;
+      #ifdef NWII_VULKAN
+      const char *const be_name = "vulkan";
+#else
+      const char *const be_name = "deko3d";
+#endif
+      std::cout << "[GL] NWII_BACKEND=" << be_name << std::endl;
       // la base del lote GPU XF va por el uniform uXDraw (un push constant de 4 B en dkgl, casi gratis): las
       // autopruebas de base instance de R5 usan transform feedback, que deko3d no tiene
       if (!std::getenv("NWII_GPU_XF_BASEINST")) setenv("NWII_GPU_XF_BASEINST", "0", 1);
       if (dkgl::Init() && gladLoadGLLoader((GLADloadproc)dkgl::GetProcAddress)) {
-        std::cout << "[GL] backend deko3d: " << (const char *)glGetString(GL_RENDERER) << " | "
+        std::cout << "[GL] backend " << be_name << ": " << (const char *)glGetString(GL_RENDERER) << " | "
                   << (const char *)glGetString(GL_VERSION) << std::endl;
+#ifdef __SWITCH__
+        nwii::runtime::nx::boot_step("graphics ready");
+#endif
         static int s_dk_window;  // el renderer solo mira que haya "ventana" (no headless)
         GX_SetWindow(&s_dk_window);
       } else {
-        std::cout << "[GL] backend deko3d NO disponible: se usa OpenGL" << std::endl;
         dkgl::Shutdown();
+#if defined(NWII_VULKAN) && defined(__SWITCH__)
+        std::cout << "[GL] the Vulkan backend could not start: see the lines above" << std::endl;
+        nwii::runtime::nx::graphics_failed();
+        return 1;
+#else
+        std::cout << "[GL] backend " << be_name << " not available: using OpenGL" << std::endl;
         g_use_dk = false;
+#endif
       }
     }
 #endif
@@ -776,11 +804,12 @@ int main(int argc, char **argv) {
   // game's call chain; libnx gives std::thread no way to size it.
   pthread_attr_t cpu_attr;
   pthread_attr_init(&cpu_attr);
-  pthread_attr_setstacksize(&cpu_attr, 32 * 1024 * 1024);
+  pthread_attr_setstacksize(&cpu_attr, kCpuThreadStack);
   pthread_t cpu_pthread;
   pthread_create(
       &cpu_pthread, &cpu_attr,
       [](void *p) -> void * {
+        nwii::runtime::nx::boot_step("game thread start");
         nwii::runtime::nx::cpu_thread_start();  // own core, off the render one
         cpu_thread_func((nwii::runtime::CPUContext *)p);
         nwii::runtime::nx::cpu_thread_finished();
@@ -1424,7 +1453,7 @@ int main(int argc, char **argv) {
       nwii::runtime::nx::audio_stop();
 #endif
       if (gl_ctx) SDL_GL_DeleteContext(gl_ctx);
-#ifdef __SWITCH__
+#ifdef NWII_DKGL
       if (g_use_dk) dkgl::Shutdown();
 #endif
       if (window) SDL_DestroyWindow(window);

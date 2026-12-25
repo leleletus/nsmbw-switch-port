@@ -978,10 +978,10 @@ void snd_thread_main() {
     u64 allowed = 0;
     svcGetInfo(&allowed, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0);
     const char *ce = std::getenv("NWII_S2_CORE");
-    const int want = ce ? std::atoi(ce) : 2;
+    const int want = ce ? std::atoi(ce) : nx::kCoreSound;
     int core = -1;
     for (int c : {want, 2, 0})
-      if (c >= 0 && c < 3 && (allowed & (1ull << c)) && R_SUCCEEDED(svcSetThreadCoreMask(CUR_THREAD_HANDLE, c, 1u << c))) {
+      if (c >= 0 && c < nx::kNumCores && (allowed & (1ull << c)) && R_SUCCEEDED(svcSetThreadCoreMask(CUR_THREAD_HANDLE, c, 1u << c))) {
         core = c;
         break;
       }

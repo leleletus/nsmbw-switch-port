@@ -125,8 +125,13 @@ void VirtualDisc::parse_fst() {
         uint32_t len = be32(e + 8);
 
         std::string name;
-        if (name_off < strings_len)
-            name = std::string(strings + name_off);
+        if (name_off < strings_len)  // the table may not end in a zero
+            name = std::string(strings + name_off, strnlen(strings + name_off, strings_len - name_off));
+        // a disc's names are plain ones: never leave the game's folder
+        if (name == ".." || name == "." || name.find('/') != std::string::npos || name.find('\\') != std::string::npos) {
+            std::cout << "[VDisc] Bad file name in the FST: skipped" << std::endl;
+            name = "_";
+        }
 
         if (is_dir) {
             dirs.push_back({len, dirs.back().second / name});

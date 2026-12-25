@@ -87,8 +87,21 @@ if(NINTENDO_SWITCH)
         src/platform/switch/switch_audio.cpp
         src/platform/switch/switch_profiler.cpp
         src/platform/switch/switch_alloc.cpp
-        src/platform/switch/sysclk_client.cpp
-        src/hle/gx/dk/dkgl.cpp)
+        src/platform/switch/sysclk_client.cpp)
+endif()
+
+# Vulkan backend (vkgl.cpp): Switch 2 and PC. NWII_GLSLANG_LIBS / NWII_VULKAN_LIBS: what to link.
+option(NWII_VULKAN "Build the Vulkan backend" OFF)
+if(NWII_VULKAN)
+    target_sources(nwiiruntime PRIVATE src/hle/gx/dk/vkgl.cpp)
+    target_compile_definitions(nwiiruntime PUBLIC NWII_VULKAN=1)
+    if(NOT NINTENDO_SWITCH)
+        find_package(Vulkan REQUIRED)
+        find_package(glslang CONFIG REQUIRED)
+        target_link_libraries(nwiiruntime PUBLIC Vulkan::Vulkan glslang::glslang glslang::SPIRV)
+    endif()
+elseif(NINTENDO_SWITCH)
+    target_sources(nwiiruntime PRIVATE src/hle/gx/dk/dkgl.cpp)
     # r15dk: backend deko3d (uamlib = uam dentro de la NRO; las bibliotecas se añaden al enlazar:
     # r9/r15dk/tools/variant_build_dk.sh)
     target_include_directories(nwiiruntime PRIVATE /home/djvemo/nsmbw-port/r9/r15dk/ext/uamlib)

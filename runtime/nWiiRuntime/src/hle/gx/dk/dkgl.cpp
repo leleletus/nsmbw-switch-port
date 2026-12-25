@@ -16,6 +16,7 @@
 #include <glad/glad.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -59,6 +60,7 @@ static void Log(const char* fmt, ...) {
   std::fflush(stdout);
 }
 
+static void Trace(const char* fmt, ...);
 static void DebugCb(void*, const char* ctx, DkResult res, const char* msg) {
   Log("deko3d: %s: resultado %d: %s", ctx ? ctx : "?", (int)res, msg ? msg : "");
 }
@@ -121,6 +123,8 @@ struct Heap {
       nb.mem = dkMemBlockCreate(&m);
       nb.size = bs;
       if (!nb.mem) { Log("sin memoria (bloque de %u KB)", bs >> 10); return Alloc(); }
+      Log("memoria: bloque nuevo de %u MB en el montón %d (%zu bloques)", bs >> 20, id, blks.size() + 1);
+      Trace("bloque nuevo montón %d gpu %llx tamaño %u", id, (unsigned long long)dkMemBlockGetGpuAddr(nb.mem), bs);
       nb.free[0] = (flags & DkMemBlockFlags_Code) ? bs - DK_SHADER_CODE_UNUSABLE_SIZE : bs;
       blks.push_back(std::move(nb));
     }
@@ -200,6 +204,9 @@ struct ChunkRing {
     return true;
   }
   Alloc Take(uint32_t size, uint32_t align) {
+    // Larger than a chunk: the caller takes its own memory. Without this check (until r10) a texture upload over 2 MB
+    // (1024x1024 RGBA) ran past the end of the chunk and overwrote its neighbours in the data heap (GPU XF vertices).
+    if (size > chunk) return Alloc();
     if (cur == (size_t)-1 || chunks[cur].seq != s_seq) { if (!Next()) return Alloc(); }
     uint32_t o = (used + align - 1) & ~(align - 1);
     if (o + size > chunk) {
@@ -217,6 +224,7 @@ struct ChunkRing {
   }
 };
 static ChunkRing s_cmdring, s_dataring;
+static uint64_t s_st_badtex = 0, s_st_skipped = 0;  // texturas con id pero sin imagen; draws saltados
 // estadísticas por ventana de 600 frames ([DK] frames ...)
 static uint64_t s_st_draw_ticks = 0, s_st_push_bytes = 0, s_st_barriers = 0, s_st_rt = 0, s_st_submit_ticks = 0, s_st_acquire_ticks = 0;
 
@@ -232,7 +240,39 @@ static void CmdAddMem(void*, DkCmdBuf cmd, size_t need) {
 
 // Envía lo grabado. signal_frame: cierra el frame con su valla.
 static uint64_t s_submitted_cmds = 0;
+// Rastro de las últimas operaciones que no son draws (y un resumen de draws por lista), para el log de un fallo de
+// la GPU: se vuelca cuando la cola aparece en error.
+static char s_trace[64][112];
+static unsigned s_trace_pos = 0;
+static uint64_t s_trace_draws = 0;
+static void Trace(const char* fmt, ...) {
+  va_list ap;
+  va_start(ap, fmt);
+  char* d = s_trace[s_trace_pos++ % 64];
+  int n = std::snprintf(d, 112, "f%llu d%llu ", (unsigned long long)s_seq, (unsigned long long)s_trace_draws);
+  std::vsnprintf(d + n, 112 - n, fmt, ap);
+  va_end(ap);
+}
+static void DumpTrace() {
+  Log("últimas operaciones (antiguas primero):");
+  for (unsigned i = 0; i < 64; ++i) {
+    const char* t = s_trace[(s_trace_pos + i) % 64];
+    if (t[0]) Log("  %s", t);
+  }
+}
+static bool s_queue_dead = false;  // la cola falló y no se pudo recuperar: no se llama más a la cola
+static int s_recoveries = 0;
+static uint64_t s_queue_gen = 0;   // generación de la cola (las vallas de una cola muerta no llegan nunca)
+static bool RecoverQueue();
 static void Submit(bool signal_frame) {
+  // deko3d aborta el proceso si se envía a una cola en error (tras un fallo de la GPU): se registra, se vuelca el
+  // rastro y se intenta recuperar con una cola nueva (lo de esa lista se pierde: un frame mal)
+  if (s_queue_dead) { dkCmdBufClear(s_cmd); return; }
+  if (dkQueueIsInErrorState(s_q)) {
+    Log("LA COLA DE deko3d ESTÁ EN ERROR (fallo de la GPU) antes de enviar; recuperación %d", s_recoveries + 1);
+    DumpTrace();
+    if (!RecoverQueue()) return;
+  }
   // Las escrituras de la CPU (memoria sin caché de CPU: anillo y arena de GPU XF, índices, descriptores) tienen
   // que haber llegado a la RAM antes de que la GPU lea esta lista.
   __asm__ volatile("dsb sy" ::: "memory");
@@ -241,6 +281,7 @@ static void Submit(bool signal_frame) {
     dkCmdBufSignalFence(s_cmd, f, true);
     s_inflight.push_back({s_seq, f});
   }
+  Trace("submit%s", signal_frame ? " (frame)" : "");
   const uint64_t t0 = armGetSystemTick();
   DkCmdList l = dkCmdBufFinishList(s_cmd);
   dkQueueSubmitCommands(s_q, l);
@@ -253,15 +294,20 @@ static void Submit(bool signal_frame) {
   // siguiente (huecos reutilizados de la arena de GPU XF junto a datos vivos, el anillo). Con eso la GPU leía
   // vértices viejos: "explosiones" de vértices en la demo submarina (consola 8-nov 19:41 y 22:27). Es lo que hace
   // Mesa/nvc0 con los buffers persistentes coherentes (invalida por draw).
-  dkCmdBufBarrier(s_cmd, DkBarrier_Primitives, DkInvalidateFlags_Image | DkInvalidateFlags_L2Cache);
+  // + Descriptors: la caché de cabeceras de textura/muestreador (TIC/TSC). Los huecos de descriptor se reutilizan
+  // (texturas de copias EFB que se recrean cada frame) y la CPU escribe el descriptor nuevo mientras la GPU acaba el
+  // frame anterior, que puede dejar en esa caché la línea vieja -> se muestrea la imagen equivocada (negro).
+  dkCmdBufBarrier(s_cmd, DkBarrier_Primitives,
+                  DkInvalidateFlags_Image | DkInvalidateFlags_L2Cache | DkInvalidateFlags_Descriptors);
   if (dkQueueIsInErrorState(s_q)) {
-    static int n = 0;
-    if (n++ < 4) Log("LA COLA DE deko3d ESTÁ EN ERROR (fallo de GPU)");
+    Log("LA COLA DE deko3d ESTÁ EN ERROR (fallo de la GPU) tras enviar; recuperación %d", s_recoveries + 1);
+    DumpTrace();
+    RecoverQueue();
   }
 }
 static void Finish() {
   Submit(false);
-  dkQueueWaitIdle(s_q);
+  if (!s_queue_dead) dkQueueWaitIdle(s_q);
 }
 
 // ============================================================ descriptores
@@ -314,20 +360,22 @@ static int SamplerSlot(const SamplerKey& k) {
 template <class T>
 struct Table {
   std::vector<std::unique_ptr<T>> v{1};  // 0 = ninguno
-  std::vector<GLuint> freeids;
+  // Los nombres NO se reutilizan (como Mesa, que da nombres nuevos): con reutilización inmediata, un nombre borrado
+  // que alguien siguiera usando pasaba a ser OTRA textura (contenido de otras texturas en su lugar) en vez de una
+  // textura inexistente (que se ve negra y cuenta en "texturas sin imagen").
   GLuint Gen() {
-    if (!freeids.empty()) { GLuint id = freeids.back(); freeids.pop_back(); v[id].reset(new T()); return id; }
     v.emplace_back(new T());
     return (GLuint)v.size() - 1;
   }
   T* Get(GLuint id) { return id && id < v.size() ? v[id].get() : nullptr; }
-  void Del(GLuint id) { if (id && id < v.size() && v[id]) { v[id].reset(); freeids.push_back(id); } }
+  void Del(GLuint id) { if (id && id < v.size() && v[id]) v[id].reset(); }
 };
 
 struct Buf {
   Alloc mem;
   uint32_t size = 0;
   bool heap = false;  // memoria propia (se libera diferida); si no, del anillo de datos
+  bool mapped = false;  // mapeado (persistente): la CPU escribe en él mientras la GPU lo lee (GPU XF)
 };
 struct Tex {
   GLenum target = 0;
@@ -340,6 +388,7 @@ struct Tex {
   int desc = -1;
   bool ok = false;
   GLint minf = GL_NEAREST_MIPMAP_LINEAR, magf = GL_LINEAR, ws = GL_REPEAT, wt = GL_REPEAT;
+  GLuint srcbuf = 0;  // textura de buffer: el buffer que muestra
 };
 struct Rbo { Tex t; };
 struct Fbo { GLuint color = 0, depth_rbo = 0, depth_tex = 0; };
@@ -377,7 +426,7 @@ struct Prog {
   std::vector<Loc> locs;
 };
 struct Pipe { GLuint vs = 0, fs = 0; };
-struct Sync { DkFence fence; bool submitted = false; uint64_t seq = 0; };
+struct Sync { DkFence fence; bool submitted = false; uint64_t seq = 0; uint64_t gen = 0; };
 
 static Table<Buf> s_bufs;
 static Table<Tex> s_texs;
@@ -568,18 +617,38 @@ static bool MakeImage(Tex& t, uint32_t w, uint32_t h, DkImageFormat fmt, uint32_
   dkImageInitialize(&t.img, &t.layout, t.mem.blk, t.mem.off);
   dkImageViewDefaults(&t.view, &t.img);
   t.desc = AllocDesc();
+  Trace("imagen %ux%u fmt %d hueco %d gpu %llx tam %u", w, h, (int)fmt, t.desc, (unsigned long long)t.mem.gpu, t.mem.size);
   WriteImageDesc(t.desc, &t.view);
   t.ok = true;
   return true;
 }
 
 static bool s_xfer_barrier = false;  // una copia/subida pendiente de hacerse visible a los shaders
+// Orden entre transferencias: las copias de deko3d van por el motor de copia o el 2D, que no esperan a una
+// transferencia anterior. Caso real: TextureCache sube una textura de la RAM (CopyBufferToImage) y en seguida le
+// pega una copia EFB encima (glCopyTexSubImage2D, stitch_into); si la subida terminaba después, borraba la copia
+// pegada (fondos hechos con copias EFB: cielo negro, consola 8-nov 23:05). Con una transferencia pendiente se
+// espera a todo (DkBarrier_Full) antes de la siguiente.
+static void TransferOrder() {
+  // NWII_DK_NO_XFER_ORDER=1: sin esta espera (como antes de las 23:15; diagnóstico)
+  static const bool s_off = [] { const char* e = std::getenv("NWII_DK_NO_XFER_ORDER"); return e && *e == '1'; }();
+  if (!s_xfer_barrier || s_off) return;
+  dkCmdBufBarrier(s_cmd, DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_L2Cache);
+  s_xfer_barrier = false;
+  ++s_st_barriers;
+}
 // Barreras (para medir en la consola; por defecto las seguras):
 //   NWII_DK_XFER_BARRIER = full (defecto: DkBarrier_Full + invalidar imagen y L2 antes del draw que sigue a una
 //                          subida/copia/blit) | prim (WaitForIdle + invalidar imagen) | inval (solo invalidar imagen)
 //   NWII_DK_RT_BARRIER   = frag (defecto: FragmentBarrier + invalidar imagen al cambiar de destino) | none
 static int s_xfer_mode = 0, s_rt_mode = 0;
+static int s_xf_sync_mode = 1;  // NWII_DK_XF_SYNC (ver CoherentSync)
+static uint64_t s_st_xf_sync = 0;
 static void ReadBarrierModes() {
+  if (const char* e = std::getenv("NWII_DK_XF_SYNC")) {
+    s_xf_sync_mode = std::atoi(e);
+    Log("barrera de GPU XF (draws que leen buffers mapeados): modo %d", s_xf_sync_mode);
+  }
   const char* x = std::getenv("NWII_DK_XFER_BARRIER");
   s_xfer_mode = !x ? 0 : !std::strcmp(x, "prim") ? 1 : !std::strcmp(x, "inval") ? 2 : 0;
   const char* r = std::getenv("NWII_DK_RT_BARRIER");
@@ -589,8 +658,13 @@ static void ReadBarrierModes() {
 }
 static void Upload(Tex& t, int x, int y, int w, int h, GLenum format, const void* data, bool fresh = false) {
   if (!data || w <= 0 || h <= 0) return;
-  // una imagen que ya existía puede estar leyéndose en draws anteriores de este frame
-  if (!fresh) dkCmdBufBarrier(s_cmd, DkBarrier_Fragments, 0);
+  if (x < 0 || y < 0 || (uint32_t)(x + w) > t.w || (uint32_t)(y + h) > t.h) {
+    static int n = 0;
+    if (n++ < 8) Log("subida de textura fuera de la imagen (%d,%d %dx%d en %ux%u): se ignora", x, y, w, h, t.w, t.h);
+    return;
+  }
+  // una imagen que ya existía puede estar leyéndose en draws anteriores de este frame, o tener una copia pendiente
+  if (!fresh) { TransferOrder(); dkCmdBufBarrier(s_cmd, DkBarrier_Fragments, 0); }
   const uint32_t bpp = 4;
   const uint32_t row = (uint32_t)w * bpp;
   Alloc st = s_dataring.Take(row * h, 256);
@@ -608,6 +682,7 @@ static void Upload(Tex& t, int x, int y, int w, int h, GLenum format, const void
   }
   DkCopyBuf src = {st.gpu, 0, 0};
   DkImageRect r = {(uint32_t)x, (uint32_t)y, 0, (uint32_t)w, (uint32_t)h, 1};
+  Trace("subida %d,%d %dx%d a imagen %ux%u hueco %d", x, y, w, h, t.w, t.h, t.desc);
   dkCmdBufCopyBufferToImage(s_cmd, &src, &t.view, &r, 0);
   s_xfer_barrier = true;
 }
@@ -637,6 +712,7 @@ static Bound b;
 
 static Tex* FboColor(GLuint fbo) {
   if (!fbo) {
+    if (s_slot < 0 && s_queue_dead) return &s_fb[0];
     if (s_slot < 0) {
       const uint64_t t0 = armGetSystemTick();
       s_slot = dkQueueAcquireImage(s_q, s_swap);
@@ -665,6 +741,7 @@ static void BindTargets() {
   // lo dibujado en el destino anterior puede leerse como textura a partir de ahora
   if (!s_rt_mode) { dkCmdBufBarrier(s_cmd, DkBarrier_Fragments, DkInvalidateFlags_Image); ++s_st_barriers; }
   ++s_st_rt;
+  Trace("destino %ux%u prof %ux%u", c ? c->w : 0, c ? c->h : 0, d ? d->w : 0, d ? d->h : 0);
   dkCmdBufBindRenderTargets(s_cmd, cv ? &cv : nullptr, cv ? 1 : 0, dv);
   b.rt_color = cv;
   b.rt_depth = dv;
@@ -773,24 +850,50 @@ static DkResHandle TexHandle(Tex* t, GLuint smp_id) {
   return dkMakeTextureHandle((uint32_t)t->desc, (uint32_t)SamplerSlot(k));
 }
 
+// Antes de un draw o de un borrado: lo que hicieron las copias/blits/subidas (motor 2D o de copia) tiene que haber
+// terminado. Los borrados también escriben el EFB: un borrado tras la copia EFB->XFB (GX "copia con borrado") podía
+// adelantarse al blit del motor 2D que todavía leía el EFB.
+static void XferBarrier() {
+  if (!s_xfer_barrier) return;
+  if (s_xfer_mode == 0) dkCmdBufBarrier(s_cmd, DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_L2Cache);
+  else if (s_xfer_mode == 1) dkCmdBufBarrier(s_cmd, DkBarrier_Primitives, DkInvalidateFlags_Image);
+  else dkCmdBufBarrier(s_cmd, DkBarrier_None, DkInvalidateFlags_Image);
+  s_xfer_barrier = false;
+  ++s_st_barriers;
+}
+
+// Draws que leen un buffer mapeado por texturas de buffer (GPU XF: anillo + arena que la CPU escribe sin caché
+// mientras la GPU trabaja). Con solo la barrera de inicio de lista había "explosiones" de vértices en la demo
+// submarina a 720p (consola 9-nov, m1dk_s 05:04); NWII_GPU_XF=0 y NWII_DK_DRAW_INVALIDATE=1 (barrera + invalidar
+// antes de CADA draw) las quitan. Aquí lo mismo pero solo antes de estos draws (~60-75 por frame en la demo).
+// NWII_DK_XF_SYNC (diagnóstico, para saber cuál de las dos cosas hace falta):
+//   1 (por defecto) WaitForIdle + invalidar caché de texturas, L2 y descriptores (= DRAW_INVALIDATE)
+//   2 invalidar texturas + L2 sin WaitForIdle      3 solo WaitForIdle      0 nada (como 05:04)
+static void CoherentSync() {
+  switch (s_xf_sync_mode) {
+    case 1: dkCmdBufBarrier(s_cmd, DkBarrier_Primitives, DkInvalidateFlags_Image | DkInvalidateFlags_L2Cache | DkInvalidateFlags_Descriptors); break;
+    case 2: dkCmdBufBarrier(s_cmd, DkBarrier_None, DkInvalidateFlags_Image | DkInvalidateFlags_L2Cache); break;
+    case 3: dkCmdBufBarrier(s_cmd, DkBarrier_Primitives, 0); break;
+    default: return;
+  }
+  ++s_st_xf_sync;
+  ++s_st_barriers;
+}
+
 static bool PrepareDraw() {
   // NWII_DK_DRAW_INVALIDATE=1 (diagnóstico): como Mesa/nvc0 con buffers coherentes, WaitForIdle + invalidar la caché
   // de texturas y la L2 antes de CADA draw (lento). Si con esto desaparece un fallo de imagen, es de coherencia.
   static const bool s_draw_inval = [] { const char* e = std::getenv("NWII_DK_DRAW_INVALIDATE"); return e && *e == '1'; }();
-  if (s_draw_inval) dkCmdBufBarrier(s_cmd, DkBarrier_Primitives, DkInvalidateFlags_Image | DkInvalidateFlags_L2Cache);
+  if (s_draw_inval) dkCmdBufBarrier(s_cmd, DkBarrier_Primitives, DkInvalidateFlags_Image | DkInvalidateFlags_L2Cache | DkInvalidateFlags_Descriptors);
   BindTargets();
-  if (s_xfer_barrier) {
-    if (s_xfer_mode == 0) dkCmdBufBarrier(s_cmd, DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_L2Cache);
-    else if (s_xfer_mode == 1) dkCmdBufBarrier(s_cmd, DkBarrier_Primitives, DkInvalidateFlags_Image);
-    else dkCmdBufBarrier(s_cmd, DkBarrier_None, DkInvalidateFlags_Image);
-    s_xfer_barrier = false;
-    ++s_st_barriers;
-  }
+  XferBarrier();
   ApplyFixedState();
   StageProg* sp[2] = {CurStage(0), CurStage(1)};
+  bool xf_sync = false;  // el draw lee por textura de buffer un buffer mapeado (anillo/arena de GPU XF)
   if (!sp[0] || !sp[1]) {
     static int n = 0;
     if (n++ < 8) Log("draw sin programa completo (vs %p fs %p): se salta", (void*)sp[0], (void*)sp[1]);
+    ++s_st_skipped;
     return false;
   }
   if (sp[0]->code != b.vs || sp[1]->code != b.fs) {
@@ -815,8 +918,21 @@ static bool PrepareDraw() {
     b.sp[s] = &p;
     for (const auto& smp : p.code->refl.samplers) {
       const int unit = p.unit[smp.binding] & 31;
-      const DkResHandle h = smp.buffer ? TexHandle(s_texs.Get(g.texbuf[unit]), 0)
-                                       : TexHandle(s_texs.Get(g.tex2d[unit]), g.smp[unit]);
+      const GLuint tid = smp.buffer ? g.texbuf[unit] : g.tex2d[unit];
+      Tex* tt = s_texs.Get(tid);
+      if (tid && (!tt || !tt->ok)) {
+        // una textura enlazada sin imagen se muestrea como negro (descriptor 0): en GL sería incompleta
+        ++s_st_badtex;
+        static int n = 0;
+        if (n++ < 12)
+          Log("draw con la textura %u (unidad %d) sin imagen: %s, %ux%u, destino 0x%x -> negro", tid, unit,
+              !tt ? "no existe" : "no creada", tt ? tt->w : 0, tt ? tt->h : 0, tt ? tt->target : 0);
+      }
+      if (smp.buffer && tt && tt->srcbuf) {
+        const Buf* sb = s_bufs.Get(tt->srcbuf);
+        if (sb && sb->mapped) xf_sync = true;
+      }
+      const DkResHandle h = smp.buffer ? TexHandle(tt, 0) : TexHandle(tt, g.smp[unit]);
       if (!b.tex_valid[s][smp.binding] || b.tex[s][smp.binding] != h) {
         dkCmdBufBindTexture(s_cmd, stage, smp.binding, h);
         b.tex[s][smp.binding] = h;
@@ -824,6 +940,7 @@ static bool PrepareDraw() {
       }
     }
   }
+  if (xf_sync) CoherentSync();
   // vértices: un binding por atributo activo (dirección = buffer + offset)
   Vao* v = g.vao ? s_vaos.Get(g.vao) : &s_default_vao;
   if (!v) v = &s_default_vao;
@@ -1029,7 +1146,9 @@ static void SetU(GLuint prog, GLint loc, GLsizei count, const void* data, uint32
       const uint32_t n = std::min<uint32_t>(bytes, u.cols > 1 ? u.cols * 16u : u.comps * 4u);
       if (off + n > sp.ubo.size()) break;
       const uint8_t* src = (const uint8_t*)data + (size_t)e * bytes;
-      if (!std::memcmp(sp.ubo.data() + off, src, n)) continue;  // igual que lo que ya tiene la GPU (o pendiente)
+      // igual que lo que ya tiene la GPU (o pendiente); NWII_DK_NO_DEDUPE=1 lo desactiva (diagnóstico)
+      static const bool s_nodedupe = [] { const char* e = std::getenv("NWII_DK_NO_DEDUPE"); return e && *e == '1'; }();
+      if (!s_nodedupe && !std::memcmp(sp.ubo.data() + off, src, n)) continue;
       std::memcpy(sp.ubo.data() + off, src, n);
       sp.dlo = std::min(sp.dlo, off);
       sp.dhi = std::max(sp.dhi, off + n);
@@ -1128,6 +1247,7 @@ static void* MapBufferRange(GLenum t, GLintptr off, GLsizeiptr, GLbitfield acces
   Buf* bf = s_bufs.Get(*BindPoint(t));
   if (!bf || !bf->mem) return nullptr;
   if (t == GL_PIXEL_PACK_BUFFER && (access & GL_MAP_READ_BIT)) Finish();  // lectura de un PBO
+  if (access & GL_MAP_WRITE_BIT) bf->mapped = true;
   return bf->mem.cpu + off;
 }
 static GLboolean UnmapBuffer(GLenum) { return GL_TRUE; }
@@ -1165,6 +1285,16 @@ static void DeleteTextures(GLsizei n, const GLuint* ids) {
     if (t->mem && t->target != GL_TEXTURE_BUFFER) FreeLater(t->mem);
     if (t->desc > 0) s_deferred.push_back({s_seq, Alloc(), t->desc});
     s_texs.Del(ids[i]);
+    // como GL: una textura borrada deja de estar enlazada en las unidades y en los framebuffers
+    for (int u = 0; u < 32; ++u) {
+      if (g.tex2d[u] == ids[i]) g.tex2d[u] = 0;
+      if (g.texbuf[u] == ids[i]) g.texbuf[u] = 0;
+    }
+    for (auto& f : s_fbos.v)
+      if (f) {
+        if (f->color == ids[i]) f->color = 0;
+        if (f->depth_tex == ids[i]) f->depth_tex = 0;
+      }
   }
   b.rt_valid = false;
   std::memset(b.tex_valid, 0, sizeof b.tex_valid);
@@ -1230,6 +1360,7 @@ static void TexBuffer(GLenum, GLenum ifmt, GLuint buf) {
   dkImageInitialize(&t->img, &t->layout, bf->mem.blk, bf->mem.off);
   dkImageViewDefaults(&t->view, &t->img);
   t->mem = bf->mem;  // no es suya: no se libera con la textura
+  t->srcbuf = buf;
   t->desc = AllocDesc();
   WriteImageDesc(t->desc, &t->view);
   t->ok = true;
@@ -1273,6 +1404,8 @@ static void DeleteRenderbuffers(GLsizei n, const GLuint* ids) {
     if (r && r->t.mem) FreeLater(r->t.mem);
     if (r && r->t.desc > 0) s_deferred.push_back({s_seq, Alloc(), r->t.desc});
     s_rbos.Del(ids[i]);
+    for (auto& f : s_fbos.v)
+      if (f && f->depth_rbo == ids[i]) f->depth_rbo = 0;
   }
   b.rt_valid = false;
 }
@@ -1298,7 +1431,7 @@ static void GetFramebufferAttachmentParameteriv(GLenum t, GLenum att, GLenum pn,
 }
 
 static void Transfer(bool before) {
-  if (before) dkCmdBufBarrier(s_cmd, DkBarrier_Fragments, 0);
+  if (before) { TransferOrder(); dkCmdBufBarrier(s_cmd, DkBarrier_Fragments, 0); }
   else s_xfer_barrier = true;
   if (!before) { b.rt_valid = false; }
 }
@@ -1308,17 +1441,47 @@ static void BlitFramebuffer(GLint sx0, GLint sy0, GLint sx1, GLint sy1, GLint dx
   uint32_t flags = filter == GL_LINEAR ? DkBlitFlag_FilterLinear : DkBlitFlag_FilterNearest;
   if ((sx1 < sx0) != (dx1 < dx0)) flags |= DkBlitFlag_FlipX;
   if ((sy1 < sy0) != (dy1 < dy0)) flags |= DkBlitFlag_FlipY;
-  auto rect = [](GLint a0, GLint b0, GLint a1, GLint b1) {
-    return DkImageRect{(uint32_t)std::min(a0, a1), (uint32_t)std::min(b0, b1), 0, (uint32_t)std::abs(a1 - a0),
-                       (uint32_t)std::abs(b1 - b0), 1};
+  // Como GL: los rectángulos se recortan a las imágenes (el motor 2D no recorta: fuera de la imagen escribía o leía
+  // memoria ajena -> fallo de la GPU -> cola en error -> el siguiente envío aborta, consola 8-nov 23:3x/23:5x).
+  Tex* rs = (mask & GL_COLOR_BUFFER_BIT) ? FboColor(g.read_fbo) : FboDepth(g.read_fbo);
+  Tex* ds = (mask & GL_COLOR_BUFFER_BIT) ? FboColor(g.draw_fbo) : FboDepth(g.draw_fbo);
+  if (!rs || !ds || !rs->ok || !ds->ok) return;
+  double a[2][4] = {{(double)sx0, (double)sx1, (double)dx0, (double)dx1}, {(double)sy0, (double)sy1, (double)dy0, (double)dy1}};
+  const double lim[2][2] = {{(double)rs->w, (double)ds->w}, {(double)rs->h, (double)ds->h}};
+  for (int ax = 0; ax < 2; ++ax) {
+    double& s0 = a[ax][0]; double& s1 = a[ax][1]; double& d0 = a[ax][2]; double& d1 = a[ax][3];
+    if (s1 < s0) { std::swap(s0, s1); std::swap(d0, d1); }
+    if (s1 <= s0) return;
+    const double k = (d1 - d0) / (s1 - s0);  // puede ser negativo (volteo)
+    if (s0 < 0) { d0 += (0 - s0) * k; s0 = 0; }
+    if (s1 > lim[ax][0]) { d1 -= (s1 - lim[ax][0]) * k; s1 = lim[ax][0]; }
+    // destino: el extremo menor/mayor según el signo
+    const double dlo = std::min(d0, d1), dhi = std::max(d0, d1);
+    if (dlo < 0) { const double cut = (0 - dlo) / std::fabs(k); if (k > 0) { s0 += cut; d0 = 0; } else { s1 -= cut; d1 = 0; } }
+    if (dhi > lim[ax][1]) { const double cut = (dhi - lim[ax][1]) / std::fabs(k); if (k > 0) { s1 -= cut; d1 = lim[ax][1]; } else { s0 += cut; d0 = lim[ax][1]; } }
+    if (s1 - s0 < 0.5 || std::fabs(d1 - d0) < 0.5) return;
+  }
+  const bool clipped = a[0][0] != std::min(sx0, sx1) || a[1][0] != std::min(sy0, sy1) ||
+                       a[0][1] != std::max(sx0, sx1) || a[1][1] != std::max(sy0, sy1);
+  if (clipped) {
+    static int n = 0;
+    if (n++ < 8) Log("blit recortado: src (%d,%d)-(%d,%d) en %ux%u, dst (%d,%d)-(%d,%d) en %ux%u", sx0, sy0, sx1, sy1, rs->w, rs->h, dx0, dy0, dx1, dy1, ds->w, ds->h);
+  }
+  auto rect = [](double a0, double b0, double a1, double b1) {
+    const int x0 = (int)std::lround(std::min(a0, a1)), x1 = (int)std::lround(std::max(a0, a1));
+    const int y0 = (int)std::lround(std::min(b0, b1)), y1 = (int)std::lround(std::max(b0, b1));
+    return DkImageRect{(uint32_t)x0, (uint32_t)y0, 0, (uint32_t)(x1 - x0), (uint32_t)(y1 - y0), 1};
   };
-  DkImageRect sr = rect(sx0, sy0, sx1, sy1), dr = rect(dx0, dy0, dx1, dy1);
+  DkImageRect sr = rect(a[0][0], a[1][0], a[0][1], a[1][1]), dr = rect(a[0][2], a[1][2], a[0][3], a[1][3]);
   if (!sr.width || !sr.height || !dr.width || !dr.height) return;
+  Trace("blit %s %u,%u %ux%u (%ux%u) -> %u,%u %ux%u (%ux%u)", (mask & GL_COLOR_BUFFER_BIT) ? "color" : "prof", sr.x, sr.y,
+        sr.width, sr.height, rs->w, rs->h, dr.x, dr.y, dr.width, dr.height, ds->w, ds->h);
   Transfer(true);
   if (mask & GL_COLOR_BUFFER_BIT) {
     Tex* s = FboColor(g.read_fbo);
     Tex* d = FboColor(g.draw_fbo);
-    if (s && d && s->ok && d->ok) {
+    if (s && d && s->ok && d->ok && sr.x + sr.width <= s->w && sr.y + sr.height <= s->h && dr.x + dr.width <= d->w &&
+        dr.y + dr.height <= d->h) {
       if (sr.width == dr.width && sr.height == dr.height && !(flags & (DkBlitFlag_FlipX | DkBlitFlag_FlipY)))
         dkCmdBufCopyImage(s_cmd, &s->view, &sr, &d->view, &dr, 0);
       else
@@ -1328,7 +1491,8 @@ static void BlitFramebuffer(GLint sx0, GLint sy0, GLint sx1, GLint sy1, GLint dx
   if (mask & GL_DEPTH_BUFFER_BIT) {
     Tex* s = FboDepth(g.read_fbo);
     Tex* d = FboDepth(g.draw_fbo);
-    if (s && d && s->ok && d->ok) {
+    if (s && d && s->ok && d->ok && sr.x + sr.width <= s->w && sr.y + sr.height <= s->h && dr.x + dr.width <= d->w &&
+        dr.y + dr.height <= d->h) {
       if (sr.width == dr.width && sr.height == dr.height) dkCmdBufCopyImage(s_cmd, &s->view, &sr, &d->view, &dr, 0);
       // con escala (cambio de resolución interna): el motor 2D copia Z24S8 como píxeles de 32 bits, sin filtrar
       else dkCmdBufBlitImage(s_cmd, &s->view, &sr, &d->view, &dr, (flags & ~DkBlitFlag_Filter_Mask) | DkBlitFlag_FilterNearest, 0);
@@ -1340,6 +1504,20 @@ static void CopyTexSubImage2D(GLenum target, GLint, GLint xo, GLint yo, GLint x,
   Tex* d = BoundTex(target);
   Tex* s = FboColor(g.read_fbo);
   if (!d || !s || !d->ok || !s->ok || w <= 0 || h <= 0) return;
+  // recorte a las dos imágenes (como GL; fuera de ellas el motor de copia escribe memoria ajena)
+  if (x < 0) { xo -= x; w += x; x = 0; }
+  if (y < 0) { yo -= y; h += y; y = 0; }
+  if (xo < 0) { x -= xo; w += xo; xo = 0; }
+  if (yo < 0) { y -= yo; h += yo; yo = 0; }
+  const GLsizei w0 = w, h0 = h;
+  w = std::min<GLsizei>(w, std::min<GLsizei>((GLsizei)s->w - x, (GLsizei)d->w - xo));
+  h = std::min<GLsizei>(h, std::min<GLsizei>((GLsizei)s->h - y, (GLsizei)d->h - yo));
+  if (w != w0 || h != h0) {
+    static int n = 0;
+    if (n++ < 8) Log("glCopyTexSubImage2D recortado: %dx%d -> %dx%d (src %ux%u, dst %ux%u en %d,%d)", w0, h0, w, h, s->w, s->h, d->w, d->h, xo, yo);
+  }
+  if (w <= 0 || h <= 0) return;
+  Trace("copytexsub %d,%d %dx%d (%ux%u) -> %d,%d (%ux%u)", x, y, w, h, s->w, s->h, xo, yo, d->w, d->h);
   Transfer(true);
   DkImageRect sr = {(uint32_t)x, (uint32_t)y, 0, (uint32_t)w, (uint32_t)h, 1};
   DkImageRect dr = {(uint32_t)xo, (uint32_t)yo, 0, (uint32_t)w, (uint32_t)h, 1};
@@ -1349,6 +1527,11 @@ static void CopyTexSubImage2D(GLenum target, GLint, GLint xo, GLint yo, GLint x,
 static void ReadPixels(GLint x, GLint y, GLsizei w, GLsizei h, GLenum fmt, GLenum, void* out) {
   Tex* s = FboColor(g.read_fbo);
   if (!s || !s->ok || w <= 0 || h <= 0) return;
+  if (x < 0 || y < 0 || (uint32_t)(x + w) > s->w || (uint32_t)(y + h) > s->h) {
+    static int n = 0;
+    if (n++ < 8) Log("glReadPixels fuera de la imagen (%d,%d %dx%d en %ux%u): se ignora", x, y, w, h, s->w, s->h);
+    return;
+  }
   const uint32_t sbpp = s->fmt == DkImageFormat_RGBA32_Uint ? 16 : 4;
   const uint32_t row = (uint32_t)w * sbpp;
   Alloc rb = s_heaps[kHeapData].Allocate(row * h, 256);
@@ -1412,7 +1595,9 @@ static void Scissor(GLint x, GLint y, GLsizei w, GLsizei h) { g.sc[0] = x; g.sc[
 static void ClearColor(GLfloat r, GLfloat gg, GLfloat bb, GLfloat a) { g.clear_color[0] = r; g.clear_color[1] = gg; g.clear_color[2] = bb; g.clear_color[3] = a; }
 static void ClearDepth(GLdouble d) { g.clear_depth = d; }
 static void Clear(GLbitfield mask) {
+  Trace("clear %x sc %d (%d,%d %dx%d)", mask, g.scissor, g.sc[0], g.sc[1], g.sc[2], g.sc[3]);
   BindTargets();
+  XferBarrier();
   ApplyFixedState();  // el borrado respeta el scissor (ClearBufferFlags::Scissor en deko3d)
   if ((mask & GL_COLOR_BUFFER_BIT) && b.rt_color) {
     const uint32_t cm = (g.cmask[0] ? DkColorMask_R : 0) | (g.cmask[1] ? DkColorMask_G : 0) |
@@ -1434,6 +1619,7 @@ static void DrawArrays(GLenum mode, GLint first, GLsizei count) {
   if (count <= 0 || !PrepareDraw()) return;
   dkCmdBufDraw(s_cmd, Prim(mode), (uint32_t)count, 1, (uint32_t)first, 0);
   ++s_draws;
+  ++s_trace_draws;
 }
 static void DrawElementsBaseVertex(GLenum mode, GLsizei count, GLenum type, const void* off, GLint base) {
   DrawTimer dt;
@@ -1444,6 +1630,7 @@ static void DrawElementsBaseVertex(GLenum mode, GLsizei count, GLenum type, cons
   dkCmdBufBindIdxBuffer(s_cmd, f, ib->mem.gpu + (uintptr_t)off);
   dkCmdBufDrawIndexed(s_cmd, Prim(mode), (uint32_t)count, 1, 0, base, 0);
   ++s_draws;
+  ++s_trace_draws;
 }
 static void DrawElements(GLenum mode, GLsizei count, GLenum type, const void* off) { DrawElementsBaseVertex(mode, count, type, off, 0); }
 static void DrawElementsInstancedBaseInstance(GLenum mode, GLsizei count, GLenum type, const void* off, GLsizei inst, GLuint base) {
@@ -1466,6 +1653,7 @@ static GLsync FenceSync(GLenum, GLbitfield) {
   Sync* s = new Sync();
   dkCmdBufSignalFence(s_cmd, &s->fence, true);
   s->seq = s_seq;
+  s->gen = s_queue_gen;
   return (GLsync)s;
 }
 static uint64_t s_last_submit_count = 0;
@@ -1473,6 +1661,8 @@ static GLenum ClientWaitSync(GLsync sy, GLbitfield, GLuint64 timeout) {
   Sync* s = (Sync*)sy;
   if (!s) return GL_WAIT_FAILED;
   if (!s->submitted) { Submit(false); s->submitted = true; }
+  // una valla de una cola que falló no llega nunca: la GPU ya no usa nada de aquello
+  if (s->gen != s_queue_gen || s_queue_dead) return GL_ALREADY_SIGNALED;
   const DkResult r = dkFenceWait(&s->fence, timeout >= (GLuint64)INT64_MAX ? -1 : (int64_t)timeout);
   return r == DkResult_Success ? GL_CONDITION_SATISFIED : GL_TIMEOUT_EXPIRED;
 }
@@ -1480,7 +1670,7 @@ static void DeleteSync(GLsync sy) {
   Sync* s = (Sync*)sy;
   if (!s) return;
   if (!s->submitted) { Submit(false); s->submitted = true; }
-  dkFenceWait(&s->fence, -1);  // la valla no puede moverse ni desaparecer pendiente
+  if (s->gen == s_queue_gen && !s_queue_dead) dkFenceWait(&s->fence, -1);  // la valla no puede moverse pendiente
   delete s;
 }
 static void GlFinish() { Finish(); }
@@ -1545,6 +1735,8 @@ static void BeginTransformFeedback(GLenum) {}
 static void EndTransformFeedback() {}
 
 // ---- funciones que glad carga pero el runtime no usa
+static GLuint GetUniformBlockIndex(GLuint, const GLchar*) { return GL_INVALID_INDEX; }  // no user blocks (NWII_R2_XDUBO stays off)
+static void UniformBlockBinding(GLuint, GLuint, GLuint) {}
 static void Unimplemented() {
   static int n = 0;
   if (n++ < 16) Log("llamada a una función GL no implementada en dkgl (ver los avisos de carga)");
@@ -1563,7 +1755,7 @@ static const Fn kFns[] = {
     F(DeleteRenderbuffers), F(DeleteShader), F(DeleteSync), F(DeleteTextures), F(DeleteVertexArrays), F(DepthFunc),
     F(DepthMask), F(DepthRange), F(DetachShader), F(Disable), F(DisableVertexAttribArray), F(DrawArrays),
     F(DrawElements), F(DrawElementsBaseVertex), F(Enable), F(EnableVertexAttribArray), F(EndQuery),
-    F(EndTransformFeedback), F(FenceSync), F(Flush), F(FramebufferRenderbuffer), F(FramebufferTexture2D),
+    F(EndTransformFeedback), F(FenceSync), F(GetUniformBlockIndex), F(UniformBlockBinding), F(Flush), F(FramebufferRenderbuffer), F(FramebufferTexture2D),
     F(FramebufferTextureLayer), F(FrontFace), F(GenBuffers), F(GenFramebuffers), F(GenProgramPipelines),
     F(GenQueries), F(QueryCounter), F(GenRenderbuffers), F(GenSamplers), F(GenTextures), F(GenVertexArrays), F(GetBooleanv),
     F(GetBufferSubData), F(GetError), F(GetFloatv), F(GetFramebufferAttachmentParameteriv), F(GetIntegerv),
@@ -1596,10 +1788,66 @@ void* GetProcAddress(const char* name) {
 // ============================================================ inicio, presentación
 bool Active() { return s_active; }
 
+static DkQueue CreateQueue() {
+  DkQueueMaker qm;
+  dkQueueMakerDefaults(&qm, s_dev);
+  qm.flags = DkQueueFlags_Graphics;
+  qm.commandMemorySize = 4u << 20;
+  qm.flushThreshold = 1u << 20;
+  return dkQueueCreate(&qm);
+}
+static DkSwapchain CreateSwapchain() {
+  DkImage const* imgs[kFbN];
+  for (int i = 0; i < kFbN; ++i) imgs[i] = &s_fb[i].img;
+  DkSwapchainMaker sm;
+  dkSwapchainMakerDefaults(&sm, s_dev, nwindowGetDefault(), imgs, kFbN);
+  DkSwapchain sw = dkSwapchainCreate(&sm);
+  if (sw) dkSwapchainSetSwapInterval(sw, s_swap_interval);
+  return sw;
+}
+static void BindGlobalState() {
+  dkCmdBufSetPointSize(s_cmd, 1.0f);
+  dkCmdBufBindImageDescriptorSet(s_cmd, s_imgdesc.gpu, kMaxImages);
+  dkCmdBufBindSamplerDescriptorSet(s_cmd, s_smpdesc.gpu, kMaxSamplers);
+}
+// Tras un fallo de la GPU la cola (canal) queda inservible: se destruye y se crea otra, con el swapchain de nuevo.
+// Lo grabado se pierde (un frame mal). Las vallas de la cola muerta no llegarán: todo lo que protegían queda libre.
+static bool RecoverQueue() {
+  dkCmdBufClear(s_cmd);
+  if (++s_recoveries > 8) {
+    Log("demasiados fallos de la GPU (%d): deko3d deja de dibujar", s_recoveries - 1);
+    s_queue_dead = true;
+    return false;
+  }
+  for (auto& f : s_inflight) delete f.fence;
+  s_inflight.clear();
+  s_done = s_seq;
+  ++s_queue_gen;
+  if (s_swap) { dkSwapchainDestroy(s_swap); s_swap = nullptr; }
+  dkQueueDestroy(s_q);
+  s_q = CreateQueue();
+  s_swap = s_q ? CreateSwapchain() : nullptr;
+  if (!s_q || !s_swap) {
+    Log("no se pudo recrear la cola/el swapchain: deko3d deja de dibujar");
+    s_queue_dead = true;
+    return false;
+  }
+  s_slot = -1;
+  b = Bound();
+  // la lista perdida podía llevar push constants: todos los uniformes se reenvían
+  for (auto& pr : s_progs.v)
+    if (pr)
+      for (auto& st : pr->st)
+        if (st.ubo_size) { st.dlo = 0; st.dhi = (uint32_t)st.ubo.size(); }
+  BindGlobalState();
+  Log("cola y swapchain recreados (recuperación %d)", s_recoveries);
+  return true;
+}
+
 static void InitHeaps() {
-  s_heaps[kHeapData] = Heap{DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached, 64u << 20, kHeapData, {}};
-  s_heaps[kHeapImage] = Heap{DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image, 64u << 20, kHeapImage, {}};
-  s_heaps[kHeapCode] = Heap{DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached | DkMemBlockFlags_Code, 16u << 20, kHeapCode, {}};
+  s_heaps[kHeapData] = Heap{DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached, 8u << 20, kHeapData, {}};
+  s_heaps[kHeapImage] = Heap{DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image, 16u << 20, kHeapImage, {}};
+  s_heaps[kHeapCode] = Heap{DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached | DkMemBlockFlags_Code, 4u << 20, kHeapCode, {}};
   s_cmdring.chunk = 1u << 20;
   s_dataring.chunk = 2u << 20;
 }
@@ -1623,12 +1871,7 @@ bool Init() {
   cm.cbAddMem = CmdAddMem;
   s_cmd = dkCmdBufCreate(&cm);
   CmdAddMem(nullptr, s_cmd, 0);
-  DkQueueMaker qm;
-  dkQueueMakerDefaults(&qm, s_dev);
-  qm.flags = DkQueueFlags_Graphics;
-  qm.commandMemorySize = 4u << 20;
-  qm.flushThreshold = 1u << 20;
-  s_q = dkQueueCreate(&qm);
+  s_q = CreateQueue();
   if (!s_q) { Log("dkQueueCreate falló"); return false; }
   {
     const char* e = std::getenv("NWII_DK_FB");
@@ -1636,12 +1879,9 @@ bool Init() {
     kFbW = big ? 1920 : 1280;
     kFbH = big ? 1080 : 720;
   }
-  DkImage const* imgs[kFbN];
-  for (int i = 0; i < kFbN; ++i) {
+  for (int i = 0; i < kFbN; ++i)
     MakeImage(s_fb[i], kFbW, kFbH, DkImageFormat_RGBA8_Unorm,
               DkImageFlags_UsageRender | DkImageFlags_UsagePresent | DkImageFlags_HwCompression | DkImageFlags_Usage2DEngine);
-    imgs[i] = &s_fb[i].img;
-  }
   MakeImage(s_fbdepth, kFbW, kFbH, DkImageFormat_Z24S8, DkImageFlags_UsageRender);
   // deko3d trata cualquier error como fatal (applet de error): se comprueba antes que la ventana nativa está
   // libre (nadie le ha configurado buffers: ni EGL ni la consola de texto). dkSwapchainCreate hace lo mismo.
@@ -1649,11 +1889,8 @@ bool Init() {
     Log("la ventana nativa ya está en uso (EGL/SDL/consola): no se puede usar deko3d");
     return false;
   }
-  DkSwapchainMaker sm;
-  dkSwapchainMakerDefaults(&sm, s_dev, nwindowGetDefault(), imgs, kFbN);
-  s_swap = dkSwapchainCreate(&sm);
+  s_swap = CreateSwapchain();
   if (!s_swap) { Log("dkSwapchainCreate falló (¿ventana ocupada por EGL?)"); return false; }
-  dkSwapchainSetSwapInterval(s_swap, s_swap_interval);
   // descriptor 0 = 1x1 negro opaco (texturas sin contenido, como una textura GL incompleta)
   {
     s_black.mem = s_heaps[kHeapImage].Allocate(0x10000, 0x10000);
@@ -1666,23 +1903,29 @@ bool Init() {
     dkImageInitialize(&s_black.img, &s_black.layout, s_black.mem.blk, s_black.mem.off);
     dkImageViewDefaults(&s_black.view, &s_black.img);
     s_black.ok = true;
+    s_black.w = s_black.h = 1;
+    s_black.fmt = DkImageFormat_RGBA8_Unorm;
     WriteImageDesc(0, &s_black.view);
     const uint32_t px = 0xFF000000u;
     Upload(s_black, 0, 0, 1, 1, GL_RGBA, &px, true);
   }
-  dkCmdBufSetPointSize(s_cmd, 1.0f);
-  dkCmdBufBindImageDescriptorSet(s_cmd, s_imgdesc.gpu, kMaxImages);
-  dkCmdBufBindSamplerDescriptorSet(s_cmd, s_smpdesc.gpu, kMaxSamplers);
+  BindGlobalState();
   DiskInit();
   ReadBarrierModes();
   Finish();
   s_active = true;
-  Log("deko3d activo: dispositivo, cola, swapchain %dx%d x%d, memoria (datos 64 MB, imágenes 64 MB, código 16 MB)", kFbW, kFbH, kFbN);
+  Log("deko3d activo: dispositivo, cola, swapchain %dx%d x%d, memoria por bloques (datos 8 MB, imágenes 16 MB, código 4 MB)", kFbW, kFbH, kFbN);
   return true;
 }
 
 void SwapBuffers() {
   if (!s_active) return;
+  if (s_queue_dead) {  // sin cola: no se presenta nada; se mantiene el ritmo de 60 Hz
+    dkCmdBufClear(s_cmd);
+    ++s_seq;
+    svcSleepThread(16666667);
+    return;
+  }
   if (s_slot < 0) {
     // nada dibujado en el framebuffer 0 este frame: se presenta en negro
     GLuint save = g.draw_fbo;
@@ -1695,7 +1938,7 @@ void SwapBuffers() {
   // el swapchain se lee con el motor de presentación: todo lo dibujado tiene que haber terminado
   dkCmdBufBarrier(s_cmd, DkBarrier_Fragments, 0);
   Submit(true);
-  dkQueuePresentImage(s_q, s_swap, s_slot);
+  if (!s_queue_dead && s_slot >= 0) dkQueuePresentImage(s_q, s_swap, s_slot);
   s_slot = -1;
   b.rt_valid = false;  // la imagen del framebuffer 0 cambia
   ++s_seq;
@@ -1707,11 +1950,14 @@ void SwapBuffers() {
   if (++frames % 600 == 0) {
     auto us = [](uint64_t t) { return armTicksToNs(t) / 1000.0 / 600.0; };
     Log("frames %llu, por frame: draws %.0f (%.0f us en dkgl), push %.1f KB, barreras %.1f, cambios de destino %.1f, "
-        "envío %.0f us, adquirir imagen %.0f us; uam %d compilaciones (%.0f ms de media)",
+        "envío %.0f us, adquirir imagen %.0f us; texturas sin imagen %.1f, draws saltados %.1f, descriptores %d; uam %d compilaciones (%.0f ms de media); barreras GPU XF %.1f (modo %d)",
         (unsigned long long)frames, s_draws / 600.0, us(s_st_draw_ticks), s_st_push_bytes / 600.0 / 1024.0,
-        s_st_barriers / 600.0, s_st_rt / 600.0, us(s_st_submit_ticks), us(s_st_acquire_ticks), s_compiles,
-        s_compiles ? s_compile_us / 1000.0 / s_compiles : 0.0);
+        s_st_barriers / 600.0, s_st_rt / 600.0, us(s_st_submit_ticks), us(s_st_acquire_ticks), s_st_badtex / 600.0,
+        s_st_skipped / 600.0, s_nextdesc - (int)s_freedesc.size(), s_compiles,
+        s_compiles ? s_compile_us / 1000.0 / s_compiles : 0.0, s_st_xf_sync / 600.0, s_xf_sync_mode);
+    s_st_xf_sync = 0;
     s_draws = s_st_draw_ticks = s_st_push_bytes = s_st_barriers = s_st_rt = s_st_submit_ticks = s_st_acquire_ticks = 0;
+    s_st_badtex = s_st_skipped = 0;
   }
 }
 

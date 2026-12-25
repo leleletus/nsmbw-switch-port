@@ -198,7 +198,7 @@ struct Worker {
     u64 allowed = 0;
     svcGetInfo(&allowed, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0);
     int core = -1;
-    for (int c : {2, 0})
+    for (int c : {nx::kCoreAx, 0})
       if ((allowed & (1ull << c)) &&
           R_SUCCEEDED(svcSetThreadCoreMask(CUR_THREAD_HANDLE, c, 1u << c))) {
         core = c;
