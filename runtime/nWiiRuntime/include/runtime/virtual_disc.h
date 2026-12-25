@@ -18,6 +18,9 @@ public:
 
     size_t read(uint64_t offset, uint32_t len, uint8_t* dst);
 
+    // Any thread may start it; reads come from the game thread. Joins the read-ahead thread (also done at exit).
+    void stop_read_ahead();
+
     uint32_t fst_size() const { return (uint32_t)m_fst_data.size(); }
     const std::vector<uint8_t>& fst_data() const { return m_fst_data; }
     const std::vector<uint8_t>& boot_data() const { return m_boot_data; }
@@ -32,6 +35,7 @@ private:
         std::string host_path;
     };
 
+    size_t read_now(uint64_t offset, uint32_t len, uint8_t* dst);
     void add_region(uint64_t offset, uint64_t size, const std::string& path);
     void parse_fst();
 

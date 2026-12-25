@@ -10,7 +10,9 @@ not support homebrew Vulkan on Switch 2.
 Fixed after the first console tests:
 - The game ran 1.63 times too fast: the system tick is 31.25 MHz on Switch 2, not 19.2 MHz as on Switch 1.
 - Black bands on surfaces facing up: the driver clips fractional viewports to whole pixels and lost the top row of the light
-  maps. Reproduced and fixed on PC; confirmation on the console is pending.
+  maps. Confirmed fixed on the console.
+- Sustained drops to 40-53 fps: the system's CPU boost lowers the GPU to 306 MHz. `cpu_boost = "auto"` (`config.toml`, `[switch]`)
+  now boosts only while a thread is short of CPU and the GPU is on time. Not yet confirmed on the console.
 - The loading bar flickered because the swapchain was recreated at every step.
 
 ## Build

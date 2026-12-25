@@ -1,4 +1,5 @@
 #ifdef __SWITCH__
+extern "C" char *fake_heap_start;  // libnx: start of the newlib heap (Switch 1)
 #include "../../core/s2.h"  // r34s2
 #include "switch_platform.h"
 #include "tick.h"
@@ -98,7 +99,7 @@ constexpr const char *kDefaultTomlEn =
     "tilt_invert = false       # true = reversed tilt\n"
     "fps_overlay = false       # true = on-screen fps, frame time and load of the render and game threads\n"
 #ifdef __SWITCH2__
-    "cpu_boost = true          # faster CPU clock while playing (1100 -> 1523 MHz)\n"
+    "cpu_boost = \"auto\"        # faster CPU clock (1523 MHz) only when needed: it halves the GPU clock (true = always, false = never)\n"
 #else
     "cpu_mhz = 1224            # CPU clock requested from sys-clk if installed (0 = do not ask;\n"
     "                          # 1020 1122 1224 1326 1428 1581 1683 1785)\n"
@@ -807,6 +808,10 @@ void boot_step(const char *step) {
   svcOutputDebugString(t, (u64)n);
 }
 
+#ifdef __SWITCH2__
+static void boost_governor_start();
+#endif
+
 bool early_init(int *argc, char ***argv) {
   boot_step("start");
   choose_root(*argc, *argv);
@@ -840,9 +845,9 @@ bool early_init(int *argc, char ***argv) {
     }
   }
 #ifdef __SWITCH2__
-  // Boost: CPU 1100 -> 1523 MHz, GPU 561 -> 306 MHz (measured). The game is limited by the CPU and that GPU is still
-  // several times the Switch 1's. config.toml [switch] cpu_boost = false turns it off.
-  setenv("NWII_NX_CPUBOOST", "1", 1);
+  // Boost: CPU 1100 -> 1523 MHz, but GPU 561 -> 306 MHz (measured), too slow for some scenes at 1080p. "auto": only while
+  // the CPU needs it (boost_governor). config.toml [switch] cpu_boost = true / false: always / never.
+  setenv("NWII_NX_CPUBOOST", "auto", 1);
 #endif
   boot_step("config.toml ready");
   load_switch_options();
@@ -872,10 +877,13 @@ bool early_init(int *argc, char ***argv) {
   if (!check_memory()) return false;
 
   boot_step("game files and memory ok");
-  // Opt-in: CPU at 1785 MHz (the GPU drops to 76.8 MHz while boosted).
+  // Switch 1, opt-in: CPU at 1785 MHz (the GPU drops to 76.8 MHz while boosted). Switch 2: see boost_governor.
   if (env_on("NWII_NX_CPUBOOST")) {
     Result rc = appletSetCpuBoostMode(ApmCpuBoostMode_FastLoad);
     std::printf("[NX] CPU boost (FastLoad): %s\n", R_SUCCEEDED(rc) ? "on" : "failed");
+#ifdef __SWITCH2__
+    if (R_SUCCEEDED(rc) && !std::strcmp(std::getenv("NWII_NX_CPUBOOST"), "auto")) boost_governor_start();
+#endif
   }
   // m6r: if sys-clk is installed, ask it for cpu_mhz (default 1224) while the
   // game runs; removed in shutdown()/atexit. Quietly nothing otherwise.
@@ -897,7 +905,7 @@ void note_thread(int slot) {
 
 // r10: share of a core used by the render (main) and game CPU threads over the
 // last ~0.5 s, for the on-screen overlay (renderer_gl.cpp). -1 = unknown.
-void overlay_thread_load(float *render, float *game) {
+static void overlay_thread_load(float *render, float *game) {
   static uint64_t last_t = 0, last_main = 0, last_cpu = 0;
   static float r = -1.f, g = -1.f;
   static bool unsupported = false;
@@ -925,8 +933,162 @@ void overlay_thread_load(float *render, float *game) {
   *game = g;
 }
 
+// The small helper threads below end at shutdown(): back in hbmenu their code is unmapped.
+static UEvent g_helpers_stop;
+static bool g_helpers_init = false;
+static std::vector<Thread *> g_helpers;
+static bool helper_start(Thread *t, ThreadFunc fn, void *arg, int prio, int core) {
+  if (!g_helpers_init) { ueventCreate(&g_helpers_stop, false); g_helpers_init = true; }
+  if (R_FAILED(threadCreate(t, fn, arg, nullptr, 32 * 1024, prio, core))) return false;
+  if (R_FAILED(threadStart(t))) { threadClose(t); return false; }
+  g_helpers.push_back(t);
+  return true;
+}
+static bool helper_sleep(uint64_t ns) { return R_FAILED(waitSingle(waiterForUEvent(&g_helpers_stop), ns)); }  // false: end
+static void helpers_stop() {
+  if (!g_helpers_init) return;
+  ueventSignal(&g_helpers_stop);
+  for (Thread *t : g_helpers) { threadWaitForExit(t); threadClose(t); }
+  g_helpers.clear();
+}
+
+static std::atomic<uint64_t> g_swap_ns{0};
+static std::atomic<uint32_t> g_swap_n{0};
+void note_swap(int64_t ns) { g_swap_ns += (uint64_t)ns; ++g_swap_n; }
+
+#ifdef __SWITCH2__
+// The system's CPU boost trades GPU clock for CPU clock, so it is on only while a thread of ours is short of CPU and the GPU
+// is not late. Busy shares are per second of wall time; a frame that waits in the swap is a frame the GPU has not finished.
+// 1100/1523 = 0.72: 58 % busy with boost is 80 % without it. Starts boosted (shader loading).
+static void boost_governor(void *) {
+  constexpr double kUp = 0.90, kDown = 0.58, kLateMs = 2.0;
+  uint64_t last[2] = {}, last_t = 0, now = 0;
+  bool on = true;
+  int hold = 0, banned = 0;  // half seconds
+  for (; helper_sleep(500000000ull);) {
+    double busy = 0;
+    now = armGetSystemTick();
+    const int slots[2] = {kThreadMain, kThreadCpu};
+    for (int i = 0; i < 2; ++i) {
+      u64 t = 0;
+      const Handle h = g_thread_handles[slots[i]].load();
+      if (!h || R_FAILED(svcGetInfo(&t, InfoType_ThreadTickCount, h, (u64)-1))) continue;
+      if (last_t && last[i]) busy = std::max(busy, (double)(t - last[i]) / (double)(now - last_t));
+      last[i] = t;
+    }
+    const bool first = !last_t;
+    last_t = now;
+    const uint32_t n = g_swap_n.exchange(0);
+    const uint64_t ns = g_swap_ns.exchange(0);
+    if (first || !n) continue;  // loading shaders: stays as it is
+    const double wait = ns / 1e6 / n;
+    if (banned) --banned;
+    if (hold) { --hold; continue; }
+    const bool late = wait > kLateMs;
+    bool want = on ? !late && busy > kDown : busy > kUp && !late && !banned;
+    if (want == on) continue;
+    if (on && late) banned = 40;  // the GPU could not keep up: 20 s without trying again
+    if (R_FAILED(appletSetCpuBoostMode(want ? ApmCpuBoostMode_FastLoad : ApmCpuBoostMode_Normal))) return;
+    on = want;
+    hold = on ? 6 : 2;
+    std::printf("[NX] CPU boost %s: busiest thread %.0f%%, GPU wait %.1f ms\n", on ? "on" : "off", busy * 100, wait);
+  }
+}
+static void boost_governor_start() {
+  static Thread t;
+  helper_start(&t, boost_governor, nullptr, 0x2B, -2);
+}
+#endif
+
+// The kernel tells the idle time of a core only to a thread running on it: one tiny thread per core, awake twice a second.
+// The first one also reads the clocks (IPC) and the memory, so the render thread never waits for them.
+static struct CoreSampler { Thread thread; int core; std::atomic<float> busy{-1.f}; } g_core_samplers[8];
+static std::atomic<int> g_ov_cpu{0}, g_ov_gpu{0}, g_ov_ram{0};
+static uint64_t image_bytes() {
+  MemoryInfo region = {};
+  u32 page_info = 0;
+  svcQueryMemory(&region, &page_info, (u64)(uintptr_t)&log_memory);
+  return (uint64_t)((uintptr_t)__end__ - region.addr);
+}
+static uint64_t heap_taken() {
+#ifdef __SWITCH2__
+  return heapGetTotalSize() - heapGetFreeSize();  // mimalloc: newlib's figures do not describe it
+#else
+  return (uint64_t)((char *)sbrk(0) - fake_heap_start);  // = mallinfo().arena, without its lock
+#endif
+}
+static void core_sampler(void *arg) {
+  CoreSampler &c = *(CoreSampler *)arg;
+  const bool first = &c == g_core_samplers;
+  u64 last_idle = 0;
+  uint64_t last_t = 0;
+  do {
+    u64 idle = 0;
+    const uint64_t now = armGetSystemTick();
+    if (R_FAILED(svcGetInfo(&idle, InfoType_IdleTickCount, INVALID_HANDLE, (u64)-1))) return;
+    if (last_t) c.busy = std::clamp(1.f - (float)((double)(idle - last_idle) / (double)(now - last_t)), 0.f, 1.f);
+    last_idle = idle;
+    last_t = now;
+    if (first) {
+      ClkrstSession s;
+      u32 hz = 0;
+      if (R_SUCCEEDED(clkrstOpenSession(&s, PcvModuleId_CpuBus, 3))) { clkrstGetClockRate(&s, &hz); clkrstCloseSession(&s); }
+      g_ov_cpu = (int)(hz / 1000000);
+      hz = 0;
+      if (R_SUCCEEDED(clkrstOpenSession(&s, PcvModuleId_GPU, 3))) { clkrstGetClockRate(&s, &hz); clkrstCloseSession(&s); }
+      g_ov_gpu = (int)(hz / 1000000);
+      static const uint64_t image = image_bytes();
+      g_ov_ram = (int)((image + heap_taken()) >> 20);
+    }
+  } while (helper_sleep(500000000ull));
+}
+void overlay_stats(OverlayStats *o) {
+  static int cores = -1;
+  static const int total = (int)(mem_info(InfoType_TotalMemorySize) >> 20);
+  if (cores < 0) {
+    cores = 0;
+    u64 mask = 0;
+    svcGetInfo(&mask, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0);
+    for (int c = 0; c < 8; ++c) {
+      if (!(mask >> c & 1)) continue;
+      CoreSampler &cs = g_core_samplers[cores];
+      cs.core = c;
+      // above the game's threads (0x2B-0x3B): it runs for microseconds and must not be late on a full core
+      if (!helper_start(&cs.thread, core_sampler, &cs, 0x2A, c) && !helper_start(&cs.thread, core_sampler, &cs, 0x2C, c)) break;
+      ++cores;
+    }
+  }
+  o->cores = cores;
+  for (int i = 0; i < cores; ++i) o->core[i] = g_core_samplers[i].busy;
+  overlay_thread_load(&o->render, &o->game);
+  o->cpu_mhz = g_ov_cpu;
+  o->gpu_mhz = g_ov_gpu;
+  o->ram_used = g_ov_ram;
+  o->ram_total = total;
+}
+
 unsigned thread_handle(int slot) {
   return slot >= 0 && slot < kThreadSlots ? g_thread_handles[slot].load() : 0;
+}
+
+void spike_note(uint64_t interval_ns) {
+  static u64 last[kThreadSlots] = {};
+  static double prev_ms = 0;
+  static uint32_t frame = 0;
+  double used[kThreadSlots] = {};
+  for (int i = 0; i < kThreadSlots; ++i) {
+    const Handle h = g_thread_handles[i].load();
+    u64 t = 0;
+    if (!h || R_FAILED(svcGetInfo(&t, InfoType_ThreadTickCount, h, (u64)-1))) continue;
+    used[i] = (double)(t - last[i]) * 1000.0 / (double)kTickHz;
+    last[i] = t;
+  }
+  const double ms = interval_ns / 1e6;
+  ++frame;
+  if (frame > 60 && ms > 18.0 && ms < 60.0)
+    std::printf("[SPIKE] t=%.3f frame %u %.1f ms (before %.1f) cpu: main %.1f game %.1f ax %.1f aud %.1f gxw %.1f snd %.1f\n",
+                (double)armGetSystemTick() / (double)kTickHz, frame, ms, prev_ms, used[0], used[1], used[2], used[3], used[4], used[5]);
+  prev_ms = ms;
 }
 
 const char *root_dir() { return g_root.c_str(); }
@@ -1057,7 +1219,9 @@ void c38_sink_flush() {
   g_out_sink.flush();
 }
 
+static void helpers_stop();
 void shutdown() {
+  helpers_stop();
 #ifdef __SWITCH2__
   if (env_on("NWII_NX_CPUBOOST")) appletSetCpuBoostMode(ApmCpuBoostMode_Normal);
 #else

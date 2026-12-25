@@ -214,6 +214,10 @@ static inline void PipeNoteXfb() {  // guest thread, g_fifo_mutex held
     const int64_t l = s_pipe_xfb_last.exchange(t, std::memory_order_relaxed);
     if (!l) return;
     const uint64_t d = (uint64_t)(t - l);
+#ifdef __SWITCH__
+    static const bool s_spikes = std::getenv("NWII_SPIKE_LOG") != nullptr;
+    if (__builtin_expect(s_spikes, 0)) nwii::runtime::nx::spike_note(d);
+#endif
     s_pipe_xfb_n.fetch_add(1, std::memory_order_relaxed);
     s_pipe_xfb_sum.fetch_add(d, std::memory_order_relaxed);
     if (d > s_pipe_xfb_max.load(std::memory_order_relaxed)) s_pipe_xfb_max.store(d, std::memory_order_relaxed);

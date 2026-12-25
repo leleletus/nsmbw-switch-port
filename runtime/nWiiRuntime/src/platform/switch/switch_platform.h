@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 // Switch (libnx) process setup for the NRO build, called from main.cpp under
 // __SWITCH__. Everything lives in the NRO's folder (e.g. sdmc:/switch/NSMBWnx/):
 //   config.toml    player settings, written with defaults when missing
@@ -43,7 +44,18 @@ enum ThreadSlot { kThreadMain = 0, kThreadCpu = 1, kThreadAx = 2, kThreadAudio =
 void note_thread(int slot);
 // Kernel handle of a noted thread (0 until it ran note_thread).
 unsigned thread_handle(int slot);
-void overlay_thread_load(float *render, float *game);  // r10: fps overlay
+// Diagnostic (NWII_SPIKE_LOG): called by the game thread once per game frame; prints the CPU time of every thread in a late one.
+void spike_note(uint64_t interval_ns);
+// Figures for the on-screen overlay (renderer_gl.cpp), refreshed about twice a second. The first call starts the samplers.
+struct OverlayStats {
+  int cores = 0;                    // cores the system gives this program (Switch 1: 3, Switch 2: 6)
+  float core[8] = {};               // busy share of each one, every thread on it included; -1 = unknown
+  float render = -1.f, game = -1.f; // share of a core used by the render and game CPU threads
+  int cpu_mhz = 0, gpu_mhz = 0;     // 0 = unknown
+  int ram_used = 0, ram_total = 0;  // MB
+};
+void overlay_stats(OverlayStats *out);
+void note_swap(int64_t ns);  // time spent in each swap (waiting for the GPU)
 // The NRO's folder (sdmc:/switch/NSMBWnx), where logs/ lives.
 const char *root_dir();
 

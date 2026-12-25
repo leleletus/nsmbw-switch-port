@@ -7576,10 +7576,12 @@ bool GX_ResizeEfb(float scale, unsigned *tex) {
 // small window is supersampled instead of skipping texels. Native scale (or
 // a source at most 2x the window) is the single blit it always was. Leaves
 // `src` bound for reading and the window (0) for drawing.
+static int s_present_w = 0, s_present_h = 0;
 void GX_PresentBlit(unsigned src, int sx0, int sy0, int sx1, int sy1, int dx0,
                     int dy0, int dx1, int dy1) {
   using namespace nwii::runtime::gx;
   int sw = sx1 - sx0, sh = sy1 - sy0;
+  s_present_w = sw; s_present_h = sh;  // for the overlay
   const int dw = std::max(1, dx1 - dx0), dh = std::max(1, dy1 - dy0);
   if (s_scale > 1.0f && (sw > 2 * dw || sh > 2 * dh)) {
     static GLuint fbo[2] = {0, 0}, tex[2] = {0, 0};
@@ -7938,19 +7940,59 @@ std::string CaptureSave(int kind, unsigned fbo, int x0, int y0, int x1, int y1) 
 
 // ---- r10: on-screen performance overlay ----------------------------------
 // config.toml [switch] fps_overlay = true (or debug.toml, or NWII_FPS_OVERLAY=1
-// on PC). Drawn on the default framebuffer right before every present, with
-// scissored clears only (no shader, no geometry, no texture), so it costs the
-// GPU a few clears and the CPU almost nothing:
-//   - fps of the last ~0.5 s as 7-segment digits: green >= 58, yellow >= 45,
-//     orange >= 28, red below;
-//   - the time between the last 60 presents as bars (0-50 ms), with marks at
-//     16.7 ms (60 fps) and 33.3 ms (30 fps);
-//   - Switch: two bars with the share of a core the render thread (blue) and
-//     the game CPU thread (orange) used over the last ~0.5 s.
+// on PC). A small picture drawn by the CPU, uploaded and copied (nearest) onto
+// the default framebuffer right before every present: no shader, no geometry.
+//   60  16.7 MS  MAX 18     fps of the last ~0.5 s; mean and worst frame time
+//   (bars)                  the last 60 frame times, 0-50 ms, marks at 16.7/33.3
+//   RES 1516X1080>1920X1080 picture the game draws > output
+//   CPU 1020 GPU 460 MHZ    Switch: real clocks
+//   C0 (bar) 35%            Switch: every core this program may use, all its threads
+//   DRAW 26% GAME 55%       Switch: render and game threads, share of one core
+//   RAM 398/3189 MB         Switch: program + heap taken / given by the system
 #ifdef __SWITCH__
-namespace nwii::runtime::nx { void overlay_thread_load(float *render, float *game); }
+#include "../../platform/switch/switch_platform.h"
 #endif
 namespace nwii::runtime::gx {
+namespace {
+struct Hud {
+  static constexpr int W = 150, H = 160;
+  uint32_t px[W * H];  // row 0 = top
+  static constexpr uint32_t rgb(int r, int g, int b) { return 0xFF000000u | (uint32_t)b << 16 | (uint32_t)g << 8 | (uint32_t)r; }
+  void rect(int x, int y, int w, int h, uint32_t c) {
+    for (int j = std::max(0, y); j < std::min(H, y + h); ++j)
+      for (int i = std::max(0, x); i < std::min(W, x + w); ++i) px[j * W + i] = c;
+  }
+  // 5x7 glyphs, one byte per row, bit 4 = left column.
+  static const uint8_t *glyph(char ch) {
+    static const uint8_t kDigit[10][7] = {
+        {14, 17, 19, 21, 25, 17, 14}, {4, 12, 4, 4, 4, 4, 14}, {14, 17, 1, 2, 4, 8, 31}, {31, 2, 4, 2, 1, 17, 14},
+        {2, 6, 10, 18, 31, 2, 2}, {31, 16, 30, 1, 1, 17, 14}, {6, 8, 16, 30, 17, 17, 14}, {31, 1, 2, 4, 8, 8, 8},
+        {14, 17, 17, 14, 17, 17, 14}, {14, 17, 17, 15, 1, 2, 12}};
+    static const uint8_t kAlpha[26][7] = {
+        {14, 17, 17, 31, 17, 17, 17}, {30, 17, 17, 30, 17, 17, 30}, {14, 17, 16, 16, 16, 17, 14}, {28, 18, 17, 17, 17, 18, 28},
+        {31, 16, 16, 30, 16, 16, 31}, {31, 16, 16, 30, 16, 16, 16}, {14, 17, 16, 23, 17, 17, 15}, {17, 17, 17, 31, 17, 17, 17},
+        {14, 4, 4, 4, 4, 4, 14}, {7, 2, 2, 2, 2, 18, 12}, {17, 18, 20, 24, 20, 18, 17}, {16, 16, 16, 16, 16, 16, 31},
+        {17, 27, 21, 21, 17, 17, 17}, {17, 17, 25, 21, 19, 17, 17}, {14, 17, 17, 17, 17, 17, 14}, {30, 17, 17, 30, 16, 16, 16},
+        {14, 17, 17, 17, 21, 18, 13}, {30, 17, 17, 30, 20, 18, 17}, {15, 16, 16, 14, 1, 1, 30}, {31, 4, 4, 4, 4, 4, 4},
+        {17, 17, 17, 17, 17, 17, 14}, {17, 17, 17, 17, 17, 10, 4}, {17, 17, 17, 21, 21, 21, 10}, {17, 17, 10, 4, 10, 17, 17},
+        {17, 17, 17, 10, 4, 4, 4}, {31, 1, 2, 4, 8, 16, 31}};
+    static const uint8_t kPct[7] = {24, 25, 2, 4, 8, 19, 3}, kDot[7] = {0, 0, 0, 0, 0, 12, 12}, kSlash[7] = {0, 1, 2, 4, 8, 16, 0},
+                         kGt[7] = {8, 4, 2, 1, 2, 4, 8}, kDash[7] = {0, 0, 0, 31, 0, 0, 0}, kNone[7] = {};
+    if (ch >= '0' && ch <= '9') return kDigit[ch - '0'];
+    if (ch >= 'A' && ch <= 'Z') return kAlpha[ch - 'A'];
+    return ch == '%' ? kPct : ch == '.' ? kDot : ch == '/' ? kSlash : ch == '>' ? kGt : ch == '-' ? kDash : kNone;
+  }
+  void text(int x, int y, const char *t, uint32_t c, int k = 1) {
+    for (; *t; ++t, x += 6 * k) {
+      const uint8_t *g = glyph(*t);
+      for (int r = 0; r < 7; ++r)
+        for (int b = 0; b < 5; ++b)
+          if (g[r] >> (4 - b) & 1) rect(x + b * k, y + r * k, k, k, c);
+    }
+  }
+};
+} // namespace
+
 void DrawPerfOverlay() {
   static const bool on = NWII_ENV("NWII_FPS_OVERLAY") != nullptr;
   if (!on) return;
@@ -7958,11 +8000,13 @@ void DrawPerfOverlay() {
   constexpr int kHist = 60;
   static float hist[kHist] = {};
   static int hpos = 0, hcount = 0, win_frames = 0, fps_shown = 0;
+  static float win_max = 0.f, avg_shown = 0.f, max_shown = 0.f;
   static clk::time_point last{}, win_start{};
-  static float load_r = -1.f, load_g = -1.f;
   const clk::time_point now = clk::now();
   if (last != clk::time_point{}) {
-    hist[hpos] = std::chrono::duration<float, std::milli>(now - last).count();
+    const float ms = std::chrono::duration<float, std::milli>(now - last).count();
+    hist[hpos] = ms;
+    win_max = std::max(win_max, ms);
     hpos = (hpos + 1) % kHist;
     hcount = std::min(hcount + 1, kHist);
   } else {
@@ -7970,13 +8014,19 @@ void DrawPerfOverlay() {
   }
   last = now;
   ++win_frames;
+#ifdef __SWITCH__
+  static nwii::runtime::nx::OverlayStats st;
+#endif
   const float win_s = std::chrono::duration<float>(now - win_start).count();
   if (win_s >= 0.5f) {
     fps_shown = (int)std::lround(win_frames / win_s);
+    avg_shown = 1000.f * win_s / win_frames;
+    max_shown = win_max;
+    win_max = 0.f;
     win_frames = 0;
     win_start = now;
 #ifdef __SWITCH__
-    nwii::runtime::nx::overlay_thread_load(&load_r, &load_g);
+    nwii::runtime::nx::overlay_stats(&st);
 #endif
   }
 
@@ -7985,83 +8035,106 @@ void DrawPerfOverlay() {
   int w = 0, h = 0;
   GX_HostDrawable(win, &w, &h);
   if (w <= 0 || h <= 0) return;
-  GLint fbo = 0, sc[4];
-  GLfloat cc[4];
-  GLboolean cm[4];
-  const GLboolean sc_on = glIsEnabled(GL_SCISSOR_TEST);
-  glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &fbo);
-  glGetIntegerv(GL_SCISSOR_BOX, sc);
-  glGetFloatv(GL_COLOR_CLEAR_VALUE, cc);
-  glGetBooleanv(GL_COLOR_WRITEMASK, cm);
-  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
-  glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-  glEnable(GL_SCISSOR_TEST);
-  struct C { float r, g, b; };
-  auto rect = [](int x, int y, int rw, int rh, C c) {
-    if (rw <= 0 || rh <= 0) return;
-    glScissor(x, y, rw, rh);
-    glClearColor(c.r, c.g, c.b, 1.f);
-    glClear(GL_COLOR_BUFFER_BIT);
-  };
-  const C kGreen{0.20f, 0.85f, 0.30f}, kYellow{0.95f, 0.85f, 0.20f}, kOrange{0.95f, 0.55f, 0.15f},
-      kRed{0.95f, 0.20f, 0.18f}, kPanel{0.04f, 0.04f, 0.05f}, kTrack{0.18f, 0.18f, 0.20f},
-      kMark{0.55f, 0.55f, 0.58f}, kBlue{0.30f, 0.55f, 1.00f}, kGame{1.00f, 0.60f, 0.20f};
-  auto fps_color = [&](int f) { return f >= 58 ? kGreen : f >= 45 ? kYellow : f >= 28 ? kOrange : kRed; };
+
+  // The picture is drawn and uploaded every 6th frame (10 times a second): in between only the blit is paid.
+  static Hud hud;
+  static int ph = 0, since = 1000;
+  const bool redraw = ++since >= 6;
+  if (redraw) {
+  since = 0;
+  constexpr uint32_t kGreen = Hud::rgb(51, 217, 76), kYellow = Hud::rgb(242, 217, 51), kOrange = Hud::rgb(242, 140, 38),
+                     kRed = Hud::rgb(242, 51, 46), kPanel = Hud::rgb(10, 10, 13), kTrack = Hud::rgb(46, 46, 51),
+                     kMark = Hud::rgb(140, 140, 148), kText = Hud::rgb(225, 225, 230);
   auto ms_color = [&](float ms) { return ms <= 17.5f ? kGreen : ms <= 25.f ? kYellow : ms <= 34.f ? kOrange : kRed; };
-
-  const int u = std::max(2, h / 240);  // 3 px at 720p, 4 at 1080p
-  const int graph_w = kHist * u, digits_h = 10 * u, graph_h = 16 * u;
-  const bool loads = load_r >= 0.f && load_g >= 0.f;
-  const int panel_w = graph_w + 4 * u;
-  const int panel_h = 2 * u + digits_h + 2 * u + graph_h + 2 * u + (loads ? 7 * u : 0);
-  const int x0 = 2 * u, top = h - 2 * u;
-  rect(x0, top - panel_h, panel_w, panel_h, kPanel);
-
-  // fps digits (7 segments), up to 3.
-  static const uint8_t kSeg[10] = {0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F};
-  const int dw = 6 * u, dh = digits_h, t = u;
-  const int dy = top - 2 * u - dh;
+  [[maybe_unused]] auto load_color = [&](float l) { return l < 0.70f ? kGreen : l < 0.90f ? kYellow : kRed; };
+  constexpr int M = 3, L = 9;  // margin, line height
+  char t[48];
+  hud.rect(0, 0, Hud::W, Hud::H, kPanel);
+  int y = M;
   const int f = std::min(fps_shown, 999);
-  const std::string txt = std::to_string(f);
-  const C fc = fps_color(f);
-  int dx = x0 + 2 * u;
-  for (char ch : txt) {
-    const uint8_t m = kSeg[ch - '0'];
-    const int x = dx, y = dy, half = dh / 2;
-    if (m & 0x01) rect(x + t, y + dh - t, dw - 2 * t, t, fc);           // a
-    if (m & 0x02) rect(x + dw - t, y + half, t, half - t, fc);          // b
-    if (m & 0x04) rect(x + dw - t, y + t, t, half - t, fc);             // c
-    if (m & 0x08) rect(x + t, y, dw - 2 * t, t, fc);                    // d
-    if (m & 0x10) rect(x, y + t, t, half - t, fc);                      // e
-    if (m & 0x20) rect(x, y + half, t, half - t, fc);                   // f
-    if (m & 0x40) rect(x + t, y + half - t / 2, dw - 2 * t, t, fc);     // g
-    dx += dw + 2 * u;
-  }
-
-  // Frame-time bars, oldest on the left; 0-50 ms over graph_h.
-  const int gx = x0 + 2 * u, gy = dy - 2 * u - graph_h;
-  rect(gx, gy, graph_w, graph_h, kTrack);
-  auto ms_y = [&](float ms) { return (int)(std::min(ms, 50.f) / 50.f * graph_h); };
+  std::snprintf(t, sizeof t, "%d", f);
+  hud.text(M, y, t, f >= 58 ? kGreen : f >= 45 ? kYellow : f >= 28 ? kOrange : kRed, 2);
+  std::snprintf(t, sizeof t, "AVG %.1f MS", std::min(avg_shown, 999.f));
+  hud.text(M + 60, y, t, kText);
+  std::snprintf(t, sizeof t, "MAX %.1f MS", std::min(max_shown, 999.f));
+  hud.text(M + 60, y + 8, t, ms_color(max_shown));
+  y += 18;
+  constexpr int gh = 24, bw = (Hud::W - 2 * M) / kHist;
+  hud.rect(M, y, Hud::W - 2 * M, gh, kTrack);
   for (int i = 0; i < hcount; ++i) {
     const float ms = hist[(hpos - hcount + i + kHist) % kHist];
-    rect(gx + (kHist - hcount + i) * u, gy, std::max(1, u - 1), std::max(1, ms_y(ms)), ms_color(ms));
+    const int bh = std::max(1, (int)(std::min(ms, 50.f) / 50.f * gh));
+    hud.rect(M + 12 + (kHist - hcount + i) * bw, y + gh - bh, bw, bh, ms_color(ms));
   }
-  rect(gx, gy + ms_y(16.7f), graph_w, 1, kMark);
-  rect(gx, gy + ms_y(33.3f), graph_w, 1, kMark);
-
-  // Thread load bars (Switch).
-  if (loads) {
-    const int by = gy - 2 * u - 2 * u;
-    rect(gx, by, graph_w, 2 * u, kTrack);
-    rect(gx, by, (int)(graph_w * std::min(load_r, 1.f)), 2 * u, kBlue);
-    rect(gx, by - 3 * u, graph_w, 2 * u, kTrack);
-    rect(gx, by - 3 * u, (int)(graph_w * std::min(load_g, 1.f)), 2 * u, kGame);
+  hud.rect(M, y + gh - 1 - gh * 167 / 500, Hud::W - 2 * M, 1, kMark);
+  hud.rect(M, y + gh - 1 - gh * 333 / 500, Hud::W - 2 * M, 1, kMark);
+  y += gh + 3;
+  std::snprintf(t, sizeof t, "RES %dX%d>%dX%d", s_present_w, s_present_h, w, h);
+  hud.text(M, y, t, kText);
+  y += L;
+#ifdef __SWITCH__
+  if (st.cpu_mhz || st.gpu_mhz) {
+    std::snprintf(t, sizeof t, "CPU %d GPU %d MHZ", st.cpu_mhz, st.gpu_mhz);
+    hud.text(M, y, t, kText);
+    y += L;
+  }
+  for (int i = 0; i < st.cores; ++i, y += L) {
+    std::snprintf(t, sizeof t, "C%d", i);
+    hud.text(M, y, t, kText);
+    constexpr int bx = M + 16, bl = 98;
+    hud.rect(bx, y, bl, 7, kTrack);
+    const float l = st.core[i];
+    if (l < 0.f) { hud.text(bx + bl + 4, y, "--", kText); continue; }
+    hud.rect(bx, y, (int)(bl * l + 0.5f), 7, load_color(l));
+    std::snprintf(t, sizeof t, "%3d%%", (int)std::lround(l * 100.f));
+    hud.text(bx + bl + 4, y, t, kText);
+  }
+  if (st.render >= 0.f && st.game >= 0.f) {
+    std::snprintf(t, sizeof t, "DRAW %d%% GAME %d%%", (int)std::lround(st.render * 100.f), (int)std::lround(st.game * 100.f));
+    hud.text(M, y, t, kText);
+    y += L;
+  }
+  if (st.ram_used) {
+    std::snprintf(t, sizeof t, "RAM %d/%d MB", st.ram_used, st.ram_total);
+    hud.text(M, y, t, kText);
+    y += L;
+  }
+#endif
+  ph = std::min(y + M - 2, (int)Hud::H);
   }
 
-  glScissor(sc[0], sc[1], sc[2], sc[3]);
-  if (!sc_on) glDisable(GL_SCISSOR_TEST);
-  glClearColor(cc[0], cc[1], cc[2], cc[3]);
-  glColorMask(cm[0], cm[1], cm[2], cm[3]);
-  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint)fbo);
+  static GLuint tex = 0, fbo = 0;
+  GLint old_draw = 0, old_read = 0, old_align = 4, old_unit = GL_TEXTURE0, old_tex = 0;
+  const GLboolean sc_on = glIsEnabled(GL_SCISSOR_TEST);
+  glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &old_draw);
+  glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &old_read);
+  glGetIntegerv(GL_UNPACK_ALIGNMENT, &old_align);
+  glGetIntegerv(GL_ACTIVE_TEXTURE, &old_unit);
+  glActiveTexture(GL_TEXTURE0 + nwii::runtime::hle::TextureCache::kScratchUnit);
+  glGetIntegerv(GL_TEXTURE_BINDING_2D, &old_tex);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+  if (!tex) {
+    glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, Hud::W, Hud::H, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glGenFramebuffers(1, &fbo);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+    glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+  }
+  glBindTexture(GL_TEXTURE_2D, tex);
+  if (redraw) glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, Hud::W, ph, GL_RGBA, GL_UNSIGNED_BYTE, hud.px);
+  glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+  glDisable(GL_SCISSOR_TEST);
+  const int k = std::max(1, h / 360), x0 = 4 * k, top = h - 4 * k;  // 2 screen pixels per point at 720p, 3 at 1080p
+  glBlitFramebuffer(0, 0, Hud::W, ph, x0, top, x0 + Hud::W * k, top - ph * k, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+  if (sc_on) glEnable(GL_SCISSOR_TEST);
+  glBindTexture(GL_TEXTURE_2D, (GLuint)old_tex);
+  glActiveTexture((GLenum)old_unit);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, old_align);
+  glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)old_read);
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint)old_draw);
 }
 } // namespace nwii::runtime::gx

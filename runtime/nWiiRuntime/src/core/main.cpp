@@ -1387,8 +1387,12 @@ int main(int argc, char **argv) {
           HostSwap(window);  // r15dk: SDL_GL_SwapWindow o dkgl::SwapBuffers
           ::vtl_note(9, (uint32_t)std::chrono::duration_cast<std::chrono::microseconds>(
                           std::chrono::steady_clock::now() - ts0).count());
-          GX_PipeNoteSwap(std::chrono::duration_cast<std::chrono::nanoseconds>(
-                              std::chrono::steady_clock::now() - ts0).count());
+          const int64_t swap_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                      std::chrono::steady_clock::now() - ts0).count();
+          GX_PipeNoteSwap(swap_ns);
+#ifdef __SWITCH__
+          nwii::runtime::nx::note_swap(swap_ns);
+#endif
         }
         count_present();
 

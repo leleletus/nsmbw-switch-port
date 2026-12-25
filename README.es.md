@@ -28,7 +28,9 @@ Selector de mundos («−» en el mapa): de 39,8 a 59,8 fps.
 
 Gráficos: el motor nativo **deko3d** (`runtime/nWiiRuntime/src/hle/gx/dk/`) es ahora el predeterminado en Switch 1. En una
 consola con la CPU a 1785 MHz da de 59,6 a 60 fps de media en las cinco escenas de prueba, con menos carga en el hilo de
-dibujo que OpenGL; falta medirlo a velocidad de fábrica (la tabla de arriba es de la versión OpenGL). OpenGL (Mesa/nouveau)
+dibujo que OpenGL. A velocidad de fábrica (rama `r10-vulkan`, 25-dic, una corrida): desierto 59,8 · agua 58,4 · cielo 59,2 ·
+nubes 60,0 · castillo 59,6 (las filas `m6t` de la tabla son de la versión OpenGL). En esta rama también se quitó un tirón que salía
+dos veces por segundo en todo nivel con música: la SD se leía en el hilo del juego. OpenGL (Mesa/nouveau)
 sigue disponible con `backend = "opengl"` en la sección `[graphics]` de `config.toml`. **Si actualizas desde una versión
 anterior**, el `config.toml` viejo trae esa línea: bórrala para usar deko3d.
 
@@ -133,7 +135,8 @@ contador de fps ni escribe registros**: el juego arranca en modo silencioso y so
 
 Las ayudas de diagnóstico son opcionales y solo se activan si el usuario las pide:
 
-- Contador de fps en pantalla: `fps_overlay = true` en la sección `[switch]` de `config.toml`.
+- Datos en pantalla: `fps_overlay = true` en la sección `[switch]` de `config.toml`. Muestra fps, tiempo medio y peor de fotograma,
+  resolución, relojes de CPU y GPU, carga de cada núcleo disponible y RAM. Sin coste medible en Switch 1.
 - Registro detallado y perfilador: un fichero `debug.toml` junto al `.nro` (ver `tools/switchctl/debug.toml.maestro`,
   que es el que se usó para medir). Cuesta rendimiento; **bórralo para jugar**.
 

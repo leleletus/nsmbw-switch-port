@@ -23,18 +23,24 @@ Frames **drawn per second** on the console, same route through five forced scene
 | Starting point (15 Nov) | 55 | 35 | 41 | 59 | 47 |
 | **m6t, CPU 1020 MHz (stock)** | **59.5** | **57.7** | **59.5** | **60.0** | **59.0** |
 | m6t, CPU 1224 MHz (requested from sys-clk by the game) | 59.8 | 58.9 | 58.4 | 60.0 | 59.1 |
+| **`r10-vulkan` branch, deko3d, CPU 1020 MHz (stock)**, 25 Dec, one run | **59.8** | **58.4** | **59.2** | **60.0** | **59.6** |
 
 World selector ("−" on the map): from 39.8 to 59.8 fps.
 
-Graphics: the native **deko3d** renderer (`runtime/nWiiRuntime/src/hle/gx/dk/`) is now the default on Switch 1. On a console with
-the CPU at 1785 MHz it averages 59.6 to 60 fps in the five test scenes, with less render-thread load than OpenGL; stock clocks
-are still to be measured (the table above is the OpenGL build). OpenGL (Mesa/nouveau) stays available with `backend = "opengl"`
+Graphics: the native **deko3d** renderer (`runtime/nWiiRuntime/src/hle/gx/dk/`) is now the default on Switch 1, with less
+render-thread load than OpenGL (last row of the table; the `m6t` rows are the OpenGL build). With the CPU at 1785 MHz it averages
+59.6 to 60 fps in the five test scenes. OpenGL (Mesa/nouveau) stays available with `backend = "opengl"`
 in the `[graphics]` section of `config.toml`. **Updating from an older version:** the old `config.toml` contains that line;
 delete it to use deko3d.
 
 **Switch 2:** a separate native build with a direct Vulkan renderer, experimental. See [`switch2/`](switch2/README.md).
 
+Fixed on this branch: a late frame about twice a second in **every level with music**. The game asks for the next piece of the
+song every 0.45 s and the SD card was read on the game thread (3 to 11 ms). A thread now reads ahead. Water, 2-second windows
+with no late frame: 3 of 22 before, 16 of 22 after.
+
 Known open items:
+- **Zone changes** stop the picture for about 0.2 s while the game loads (part of it reading the SD card).
 - **Water** still does not reach a stable 60 (isolated windows below it and frames >30 ms; the game thread is still at
   ~13.5 ms there). The only lever left is to **regenerate the game code and repeat the PGO** (~7–8 h of machine time).
 - **Occasional black background** in the world selector (also seen on PC; investigated in front P, no confirmed cause).
@@ -133,7 +139,8 @@ fps counter and writes no logs**: the game starts in silent mode and only saves 
 
 The diagnostic aids are optional and are only enabled if the user asks for them:
 
-- On-screen fps counter: `fps_overlay = true` in the `[switch]` section of `config.toml`.
+- On-screen display: `fps_overlay = true` in the `[switch]` section of `config.toml`. It shows fps, average and worst frame time,
+  resolution, CPU and GPU clocks, the load of every core available to the game, and RAM. No measurable cost on Switch 1.
 - Detailed log and profiler: a `debug.toml` file next to the `.nro` (see `tools/switchctl/debug.toml.maestro`,
   which is the one used for measuring). It costs performance; **delete it to play**.
 
