@@ -1,3 +1,5 @@
+[English version](INSTALL.md)
+
 # New Super Mario Bros. Wii — port nativo para Nintendo Switch (homebrew)
 
 Versión de prueba. NSMBW (EE. UU., **SMNE01**) recompilado a código nativo de

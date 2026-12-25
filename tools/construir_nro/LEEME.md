@@ -1,3 +1,5 @@
+[English version](README.md)
+
 # construir_nro: NSMBWnx.nro desde tu copia del juego, con un solo comando
 
 `construir_nro.py` hace toda la cadena del port en tu máquina, partiendo de **tu propia copia** de New Super Mario

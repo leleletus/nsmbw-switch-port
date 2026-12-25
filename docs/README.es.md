@@ -1,3 +1,5 @@
+[English version](README.md)
+
 # NSMBW nativo: documentación
 
 Port nativo de **New Super Mario Bros. Wii** (USA, `SMNE01`) para PC Linux y Nintendo Switch (homebrew),

@@ -1,3 +1,5 @@
+[English version](README.md)
+
 # NSMBW → Nintendo Switch: port por recompilación estática
 
 Port de **New Super Mario Bros. Wii** (EE. UU., `SMNE01`) a Nintendo Switch (homebrew, formato NRO) hecho por

@@ -1,3 +1,5 @@
+[English version](PLAYING_ON_SWITCH.md)
+
 # NSMBWnx: New Super Mario Bros. Wii nativo en Nintendo Switch
 
 Versión de prueba **R6 (29-oct-2026)**. Es el juego recompilado a código de Switch, no un emulador.

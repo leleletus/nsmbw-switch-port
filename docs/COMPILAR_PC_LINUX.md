@@ -1,3 +1,5 @@
+[English version](BUILDING_PC_LINUX.md)
+
 # Compilar la versión de PC (Linux)
 
 Probado en CachyOS / Arch con GCC 15+, CMake 4 y Mesa (Intel Arc).

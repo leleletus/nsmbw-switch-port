@@ -1,3 +1,5 @@
+[English version](README.md)
+
 # preparar_sd: prepara la tarjeta SD para NSMBWnx
 
 NSMBWnx es un port nativo de **New Super Mario Bros. Wii** para Nintendo Switch

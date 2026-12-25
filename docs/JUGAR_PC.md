@@ -1,3 +1,5 @@
+[English version](PLAYING_ON_PC.md)
+
 # Jugar en PC (Linux)
 
 Este es el contenido de `LEEME.txt`, que va dentro del paquete `NSMBW-PC-rX.tar.zst`.

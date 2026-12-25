@@ -1,3 +1,5 @@
+[English version](BUILDING_SWITCH.md)
+
 # Compilar el .nro de Switch
 
 El `.nro` usa el **mismo código generado** que la versión de PC (`recomp/export`) más el runtime de NWiiRecomp.
