@@ -10,6 +10,7 @@ export/
 **/fastdispatch.cpp
 **/functions.h
 **/*_gen.cpp
+!runtime/nWiiRuntime/src/hle/gx/tev_shader_gen.cpp
 **/*_gen.inc
 **/w_agua_gen.*
 symbols/

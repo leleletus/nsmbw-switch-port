@@ -13,30 +13,27 @@ todo lo demás (runtime para Switch, arreglos, optimizaciones, banco de medida, 
 > **Este repositorio no contiene nada del juego**: ni disco, ni ejecutable, ni recursos, ni el código C++ que sale de
 > recompilarlo, ni partidas guardadas. Hace falta una copia propia legal del juego (ver [Requisitos legales](#requisitos-legales)).
 
-## Estado actual (16-nov-2026): binario `m6q`
+## Estado actual (16-nov-2026): versión `m6t`
 
 Objetivo: 60 fps en una Switch v1 sin overclock, en portátil, a los relojes reales de ese modo (**CPU 1020 MHz / GPU 460 MHz**).
-Fotogramas **dibujados por segundo** en consola, mismo recorrido de cinco escenas forzadas (desierto · agua · cielo ·
-nubes · castillo), imagen revisada y sin cuelgues:
+Fotogramas **dibujados por segundo** en consola, mismo recorrido de cinco escenas forzadas, imagen revisada y sin cuelgues:
 
-| Escena | Antes (g7d + PGO, 15-nov) | Ahora (m6q) |
-|---|---:|---:|
-| Desierto | 55 | **59,5** |
-| Agua (agua_pinguino) | 35 | **57,6** |
-| Cielo | 41 | **59,5** |
-| Nubes | 59 | **60,0** |
-| Castillo | 47 | **58,2** |
-| Selector de mundos («−» en el mapa) | 39,8 | **59,8** |
+| | Desierto (4 jugadores) | Agua | Cielo | Nubes | Castillo |
+|---|---:|---:|---:|---:|---:|
+| Punto de partida (15-nov) | 55 | 35 | 41 | 59 | 47 |
+| **m6t, CPU 1020 MHz (fábrica)** | **59,5** | **57,7** | **59,5** | **60,0** | **59,0** |
+| m6t, CPU 1224 MHz (pedida a sys-clk por el juego) | 59,8 | 58,9 | 58,4 | 60,0 | 59,1 |
 
-Tirada Q02 de `status/ESTADO.md`. El selector se midió aparte (tanda P47 → P43). El tiempo de render por fotograma
-bajó de ~14 ms a 6–11 ms según la escena.
+Selector de mundos («−» en el mapa): de 39,8 a 59,8 fps.
+
+Gráficos: esta versión dibuja con OpenGL (Mesa/nouveau). En las fuentes hay un motor nativo **deko3d**
+(`runtime/nWiiRuntime/src/hle/gx/dk/`, `NWII_BACKEND = "deko3d"`), pero es experimental: gasta mucha menos CPU y todavía
+muestra polígonos estirados en algunas escenas, por eso no es el predeterminado.
 
 Pendientes conocidos:
 - El **agua** aún no llega a 60 estables (ventanas sueltas por debajo y fotogramas >30 ms; el hilo del juego sigue en
   ~13,5 ms ahí). La única palanca que queda es **regenerar el código del juego y repetir el PGO** (~7–8 h de máquina).
 - **Fondo negro ocasional** en el selector de mundos (visto también en PC; investigado en el frente P, sin causa cerrada).
-- Falta instalar `m6q` como binario por defecto y retirar del `debug.toml` las líneas provisionales (ver `status/ESTADO.md`).
-- `tools/preparar_sd/` (guion que prepara la SD) se añade aparte: ver [`tools/PREPARAR_SD_PENDIENTE.md`](tools/PREPARAR_SD_PENDIENTE.md).
 
 Cronología completa: [`docs/HISTORIA.md`](docs/HISTORIA.md). Bitácora íntegra y mediciones: [`status/ESTADO.md`](status/ESTADO.md).
 
@@ -44,7 +41,7 @@ Cronología completa: [`docs/HISTORIA.md`](docs/HISTORIA.md). Bitácora íntegra
 
 | Ruta | Contenido |
 |---|---|
-| `runtime/nWiiRuntime/` | Fuentes del runtime final (árbol de `m6q`: `src/`, `include/`, `assets/`, `CMakeLists.txt`). |
+| `runtime/nWiiRuntime/` | Fuentes del runtime final (árbol de `m6t`: `src/`, `include/`, `assets/`, `CMakeLists.txt`). |
 | `recompilador/` | Cambios locales sobre el recompilador/analizador de terceros + `UPSTREAM.md` + licencia original. |
 | `r9/<frente>/` | Un directorio por frente de trabajo: su `LEEME.md`, parches (`*.patch`, `parches/`) y guiones (`tools/`). |
 | `r9/tools_comunes/` | Herramientas compartidas (línea de resumen de corridas, verificación en la máquina de pruebas, plan de limpieza). |
@@ -111,7 +108,7 @@ Hay una orden única: `tools/construir_nro/construir_nro.py` (ver `tools/constru
 
 Guía: [`docs/INSTALAR_README_ES.md`](docs/INSTALAR_README_ES.md) y [`docs/JUGAR_SWITCH.md`](docs/JUGAR_SWITCH.md).
 En resumen: Switch con Atmosphère y homebrew; copiar a la microSD el `.nro` y la carpeta `nsmbw/` con los datos
-extraídos **de tu propio disco** (`tools/preparar_sd`, pendiente de añadir, automatiza esto). Para medir o depurar se
+extraídos **de tu propio disco** ([`tools/preparar_sd`](tools/preparar_sd/LEEME.md) automatiza esto). Para medir o depurar se
 usa `debug.toml` (`tools/switchctl/debug.toml.maestro`) y el control remoto por red de `tools/switchctl/`
 (sys-botbase, nxlink, ftpd). La IP de la consola aparece como `<IP_SWITCH>`.
 
@@ -153,21 +150,7 @@ No hace falta crear ningún perfil. Sin sys-clk no hace nada ni muestra nada. De
 - El override de sys-clk manda sobre sus perfiles: si tienes un perfil con más CPU para este juego, pon aquí ese valor
   o `0`. Si el juego se cierra por un fallo sin pasar por HOME, el override se queda hasta que lo quites en el menú de
   sys-clk o reinicies.
-- La cifra de 1224 MHz es una estimación proporcional para tener margen en agua, pendiente de medir.
+- Lo que da 1224 MHz está en la tabla de arriba: cerca de un fotograma más por segundo en agua.
 
 Inclinación con el mando: desde m6r viene corregida de fábrica (`tilt_invert = false`). Si en `config.toml` tenías
 `tilt_invert = true` de una versión anterior, **cámbialo a `false`** (con `true` vuelve el sentido antiguo, al revés).
-
-## Estado final (16-nov-2026): versión m6t
-
-Medido en una Switch v1 en portátil, GPU 460 MHz, lista fija de cinco escenas (desierto 4 jugadores · agua · cielo ·
-nubes · castillo), fps dibujados:
-
-| | desierto | agua | cielo | nubes | castillo |
-|---|---|---|---|---|---|
-| Punto de partida (15-nov) | 55 | 35 | 41 | 59 | 47 |
-| CPU 1020 MHz (fábrica) | 59,5 | 57,7 | 59,5 | 60,0 | 59,0 |
-| CPU 1224 MHz (pedida a sys-clk por el juego) | 59,8 | 58,9 | 58,4 | 60,0 | 59,1 |
-
-Selector de mundos del mapa («−»): de 39,8 a 59,8 fps. Pendiente conocido: los niveles de agua no llegan a 60
-constantes a 1020 MHz (el límite es el hilo del juego); ver `status/ESTADO.md` para lo probado y descartado.

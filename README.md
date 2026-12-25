@@ -13,30 +13,27 @@ everything else (Switch runtime, fixes, optimizations, measurement bench, docume
 
 The development diaries (`r9/`, `status/`, `docs/HISTORIA.md`, `docs/KIT_PORTS_WII.md`, `docs/switch/`) are in Spanish.
 
-## Current status (16 November 2026): binary `m6q`
+## Current status (16 November 2026): version `m6t`
 
 Goal: 60 fps on a v1 Switch without overclock, in handheld mode, at the real clocks of that mode (**CPU 1020 MHz / GPU 460 MHz**).
-Frames **drawn per second** on the console, same route through five forced scenes (desert · water · sky ·
-clouds · castle), image checked and no hangs:
+Frames **drawn per second** on the console, same route through five forced scenes, image checked and no hangs:
 
-| Scene | Before (g7d + PGO, 15 Nov) | Now (m6q) |
-|---|---:|---:|
-| Desert | 55 | **59.5** |
-| Water (agua_pinguino) | 35 | **57.6** |
-| Sky | 41 | **59.5** |
-| Clouds | 59 | **60.0** |
-| Castle | 47 | **58.2** |
-| World selector ("−" on the map) | 39.8 | **59.8** |
+| | Desert (4 players) | Water | Sky | Clouds | Castle |
+|---|---:|---:|---:|---:|---:|
+| Starting point (15 Nov) | 55 | 35 | 41 | 59 | 47 |
+| **m6t, CPU 1020 MHz (stock)** | **59.5** | **57.7** | **59.5** | **60.0** | **59.0** |
+| m6t, CPU 1224 MHz (requested from sys-clk by the game) | 59.8 | 58.9 | 58.4 | 60.0 | 59.1 |
 
-Run Q02 in `status/ESTADO.md`. The selector was measured separately (batch P47 → P43). Render time per frame
-went down from ~14 ms to 6–11 ms depending on the scene.
+World selector ("−" on the map): from 39.8 to 59.8 fps.
+
+Graphics: this version draws with OpenGL (Mesa/nouveau). A native **deko3d** renderer is in the sources
+(`runtime/nWiiRuntime/src/hle/gx/dk/`, `NWII_BACKEND = "deko3d"`), but it is experimental: it is much cheaper on the CPU and
+still shows stretched polygons in some scenes, so it is not the default.
 
 Known open items:
 - **Water** still does not reach a stable 60 (isolated windows below it and frames >30 ms; the game thread is still at
   ~13.5 ms there). The only lever left is to **regenerate the game code and repeat the PGO** (~7–8 h of machine time).
 - **Occasional black background** in the world selector (also seen on PC; investigated in front P, no confirmed cause).
-- `m6q` still has to be installed as the default binary and the provisional lines removed from `debug.toml` (see `status/ESTADO.md`).
-- `tools/preparar_sd/` (script that prepares the SD card) is added separately: see [`tools/PREPARAR_SD_PENDIENTE.md`](tools/PREPARAR_SD_PENDIENTE.md).
 
 Full timeline: [`docs/HISTORIA.md`](docs/HISTORIA.md). Complete log and measurements: [`status/ESTADO.md`](status/ESTADO.md).
 
@@ -44,7 +41,7 @@ Full timeline: [`docs/HISTORIA.md`](docs/HISTORIA.md). Complete log and measurem
 
 | Path | Contents |
 |---|---|
-| `runtime/nWiiRuntime/` | Sources of the final runtime (the `m6q` tree: `src/`, `include/`, `assets/`, `CMakeLists.txt`). |
+| `runtime/nWiiRuntime/` | Sources of the final runtime (the `m6t` tree: `src/`, `include/`, `assets/`, `CMakeLists.txt`). |
 | `recompilador/` | Local changes on top of the third-party recompiler/analyzer + `UPSTREAM.md` + original license. |
 | `r9/<frente>/` | One directory per work front: its `LEEME.md`, patches (`*.patch`, `parches/`) and scripts (`tools/`). |
 | `r9/tools_comunes/` | Shared tools (run summary line, verification on the test machine, cleanup plan). |
@@ -111,7 +108,7 @@ There is a single command: `tools/construir_nro/construir_nro.py` (see [`tools/c
 
 Guide: [`docs/INSTALL.md`](docs/INSTALL.md) and [`docs/PLAYING_ON_SWITCH.md`](docs/PLAYING_ON_SWITCH.md).
 In short: a Switch with Atmosphère and homebrew; copy to the microSD card the `.nro` and the `nsmbw/` folder with the data
-extracted **from your own disc** (`tools/preparar_sd`, not yet added, automates this). To measure or debug, use
+extracted **from your own disc** ([`tools/preparar_sd`](tools/preparar_sd/README.md) automates this). To measure or debug, use
 `debug.toml` (`tools/switchctl/debug.toml.maestro`) and the network remote control in `tools/switchctl/`
 (sys-botbase, nxlink, ftpd). The console IP appears as `<IP_SWITCH>`.
 
@@ -153,24 +150,10 @@ You do not need to create any profile. Without sys-clk it does nothing and shows
 - The sys-clk override takes precedence over its profiles: if you have a profile with a higher CPU clock for this game, put that value here
   or `0`. If the game closes because of a crash without going through HOME, the override stays until you remove it in the
   sys-clk menu or reboot.
-- The 1224 MHz figure is a proportional estimate to get some headroom in water, not yet measured.
+- What 1224 MHz gives is in the table at the top: about one more frame per second in water.
 
 Tilting with the controller: since m6r it comes corrected out of the box (`tilt_invert = false`). If your `config.toml` had
 `tilt_invert = true` from an earlier version, **change it to `false`** (with `true` the old direction comes back, reversed).
-
-## Final status (16 November 2026): version m6t
-
-Measured on a v1 Switch in handheld mode, GPU 460 MHz, fixed list of five scenes (desert 4 players · water · sky ·
-clouds · castle), drawn fps:
-
-| | desert | water | sky | clouds | castle |
-|---|---|---|---|---|---|
-| Starting point (15 Nov) | 55 | 35 | 41 | 59 | 47 |
-| CPU 1020 MHz (stock) | 59.5 | 57.7 | 59.5 | 60.0 | 59.0 |
-| CPU 1224 MHz (requested from sys-clk by the game) | 59.8 | 58.9 | 58.4 | 60.0 | 59.1 |
-
-World selector on the map ("−"): from 39.8 to 59.8 fps. Known open item: water levels do not reach a constant 60
-at 1020 MHz (the limit is the game thread); see `status/ESTADO.md` for what was tried and discarded.
 
 ---
 
