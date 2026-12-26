@@ -1,0 +1,71 @@
+# Packages tools/builder_app as a Windows .exe and a Linux .AppImage. They contain the sources of this repository and nothing from the game.
+name: builder-app
+on:
+  workflow_dispatch:
+  push:
+    branches: [builder-app]
+permissions:
+  contents: read
+jobs:
+  payload:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: git archive --format=tar.gz -o payload.tar.gz HEAD
+      - uses: actions/upload-artifact@v4
+        with: {name: payload, path: payload.tar.gz}
+
+  windows:
+    needs: payload
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.13'}
+      - uses: actions/download-artifact@v4
+        with: {name: payload, path: tools/builder_app}
+      - run: pip install pyinstaller==6.16.0
+      - working-directory: tools/builder_app
+        run: >
+          pyinstaller --onefile --windowed --name NSMBW-Builder --paths ../preparar_sd
+          --add-data "payload.tar.gz;." --add-data "Containerfile;." nsmbw_builder.py
+      - name: Start the packaged program
+        working-directory: tools/builder_app/dist
+        shell: pwsh
+        run: |
+          $p = Start-Process -PassThru -Wait .\NSMBW-Builder.exe -ArgumentList '--self-test','report.txt'
+          Get-Content report.txt
+          exit $p.ExitCode
+      - run: Rename-Item tools/builder_app/dist/NSMBW-Builder.exe NSMBW-Builder-Windows-x64.exe
+      - uses: actions/upload-artifact@v4
+        with: {name: windows, path: tools/builder_app/dist/*.exe}
+
+  linux:
+    needs: payload
+    runs-on: ubuntu-22.04   # an old glibc, so that the AppImage also starts on older distributions
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.13'}
+      - uses: actions/download-artifact@v4
+        with: {name: payload, path: tools/builder_app}
+      - run: pip install pyinstaller==6.16.0
+      - working-directory: tools/builder_app
+        run: |
+          pyinstaller --onedir --name nsmbw-builder --paths ../preparar_sd \
+            --add-data "payload.tar.gz:." --add-data "Containerfile:." nsmbw_builder.py
+          mkdir -p AppDir/usr && cp -r dist/nsmbw-builder AppDir/usr/bin
+          cp nsmbw-builder.desktop nsmbw-builder.svg AppDir/
+          printf '#!/bin/sh\nexec "$(dirname "$(readlink -f "$0")")/usr/bin/nsmbw-builder" "$@"\n' > AppDir/AppRun
+          chmod +x AppDir/AppRun
+          curl -fsSLO https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool-x86_64.AppImage
+          ARCH=x86_64 ./appimagetool-x86_64.AppImage --appimage-extract-and-run AppDir NSMBW-Builder-Linux-x86_64.AppImage
+      - name: Start the packaged program
+        working-directory: tools/builder_app
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb
+          xvfb-run -a ./NSMBW-Builder-Linux-x86_64.AppImage --appimage-extract-and-run --self-test report.txt; r=$?
+          cat report.txt; exit $r
+      - uses: actions/upload-artifact@v4
+        with: {name: linux, path: tools/builder_app/*.AppImage}

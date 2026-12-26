@@ -12,7 +12,10 @@ R=$(cd "$(dirname "$0")/.." && pwd); T=$(realpath "$1"); G=$(realpath "$2"); B=$
 [[ -f $T/gen_s2/export/cold_decls.h ]] ||
   python3 "$R/switch2/cold_gen.py" "$T/gen" "$R/tools/construir_nro/material/orden_L_m6q.txt" "$T/gen_s2"
 mkdir -p "$T/salida"
-podman run --rm -v "$R:$R" -v "$T:$T" -v "$G:$G:ro" -w "$T" ounce-devkit bash -c "
+# Inside the builder image the toolchain is already here; otherwise the commands run in the ounce-devkit image.
+if [[ -d /opt/devkitpro/libounce && -d /src/switch2 ]]; then RUN=(bash -c); else
+  RUN=(podman run --rm -v "$R:$R" -v "$T:$T" -v "$G:$G:ro" -w "$T" ounce-devkit bash -c); fi
+"${RUN[@]}" "
   set -e
   [[ -f $B/build.ninja ]] || cmake -S $R/switch2 -B $B -G Ninja -DCMAKE_TOOLCHAIN_FILE=$R/switch2/nsmbw-switch2.cmake \
     -DCMAKE_BUILD_TYPE=Release -DNWII_RUNTIME_DIR=$R/runtime/nWiiRuntime -DNSMBW_EXPORT_DIR=$T/gen_s2/export \

@@ -1243,8 +1243,11 @@ def con_docker(a, o):
 def jobs_por_defecto():
     n = os.cpu_count() or 2
     try:
-        mem = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2 ** 30
-        n = min(n, max(1, int((mem - 4) // 1.2)))
+        mem = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2 ** 30 - 4
+        m = re.search(r"^MemAvailable:\s+(\d+)", Path("/proc/meminfo").read_text(), re.M)
+        if m:   # lo que está libre de verdad ahora, dejando 1 GB
+            mem = min(mem, int(m.group(1)) / 2 ** 20 - 1)
+        n = min(n, max(1, int(mem // 1.2)))
     except (ValueError, OSError, AttributeError):
         pass
     return max(1, min(n, 8))

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=NSMBW Builder
+Comment=Build the Switch port from your own copy of the game
+Exec=nsmbw-builder
+Icon=nsmbw-builder
+Categories=Development;
+Terminal=false

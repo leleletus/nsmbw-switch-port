@@ -1,0 +1,25 @@
+# Everything needed to build the Switch 1 and Switch 2 programs. Used by nsmbw_builder.py; it contains nothing from the game.
+#   context: this file + payload.tar.gz (git archive of the repository)
+FROM docker.io/devkitpro/devkita64:20260219
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      python3 git cmake ninja-build g++ xz-utils ca-certificates curl wit glslang-tools && rm -rf /var/lib/apt/lists/*
+
+# Switch 2 toolchain (libounce, Vulkan driver), with its own signed package repository
+RUN curl -fsSL -o /tmp/install.sh \
+      https://raw.githubusercontent.com/ouncebrew/ounce-devkit/707bcc9f2ce4042bd34eff03b6d3f7eb2670aa2b/install.sh \
+ && echo "802206c5436ff768344680d119a3e7df2318efcc86680772a98e2f770be8b922  /tmp/install.sh" | sha256sum -c \
+ && sh /tmp/install.sh && rm /tmp/install.sh
+
+# The optimization profiles only work with GCC 16.1.0, and devkitPro now serves a newer one: install that exact version.
+# If it is ever withdrawn the build still works, without the profiles (slower game).
+RUN P=https://pkg.devkitpro.org/packages; \
+    dkp-pacman -U --noconfirm $P/linux/x86_64/devkita64-gcc-16.1.0-1-x86_64.pkg.tar.zst \
+      $P/linux/x86_64/devkita64-binutils-2.46.0-1-x86_64.pkg.tar.zst \
+      $P/devkita64-newlib-4.6.0.20260123-4-any.pkg.tar.zst $P/devkitA64-r30-1-any.pkg.tar.zst \
+ || dkp-pacman -Sy --noconfirm devkitA64; \
+    yes | dkp-pacman -Scc >/dev/null; /opt/devkitpro/devkitA64/bin/aarch64-none-elf-gcc -dumpfullversion
+
+ENV DEVKITPRO=/opt/devkitpro
+ADD payload.tar.gz /src
+CMD ["bash", "/src/tools/builder_app/build_in_container.sh"]
