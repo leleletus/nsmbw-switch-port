@@ -3,4 +3,6 @@ build_pc/
 *.nacp
 *.nro
 !icon.jpg
+!icon2.jpg
 !icon.png
+!icon2.png
