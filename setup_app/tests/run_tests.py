@@ -21,6 +21,7 @@ class Server(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         base = "http://127.0.0.1:%d" % self.server.server_port
         if self.path.endswith("/releases/latest"):
+            if mode.get("hang"): time.sleep(12); return
             if mode.get("api"):
                 self.send_response(mode["api"]); self.end_headers(); return
             sha = hashlib.sha256(NEW).hexdigest() if not mode.get("bad_sha") else "0" * 64
@@ -54,13 +55,13 @@ me = tmp / "NSMBWnx-Setup.nro"; cfg = tmp / "setup.cfg"
 count = failed = 0
 
 
-def run(name, script, want, port=good, api_url=API, lang="en", version="1.0.7", self_nro=None, keep_cfg=False, files=None, **m):
+def run(name, script, want, port=good, api_url=API, lang="en", version="1.0.7", self_nro=None, keep_cfg=False, files=None, panel=True, **m):
     """files: expected state of this program's file: 'old', 'new'"""
     global count, failed
     mode.clear(); mode.update(m)
     if not keep_cfg: cfg.unlink(missing_ok=True)
     me.write_bytes(b"old program")
-    r = subprocess.run([EXE, port, me if self_nro is None else self_nro, cfg, version, api_url, lang, FONT, script], cwd=tmp, capture_output=True, text=True, timeout=120)
+    r = subprocess.run([EXE, port, me if self_nro is None else self_nro, cfg, version, api_url, lang, FONT, script], cwd=tmp, env=dict({k: v for k, v in os.environ.items() if k != "PANEL"}, **({"PANEL": "1"} if panel else {})), capture_output=True, text=True, timeout=120)
     out = r.stdout.strip()
     ok = r.returncode == 0 and out.startswith("result %d" % want) and not r.stderr
     if files:
@@ -115,6 +116,29 @@ cfg.write_text("skip=1.0.8\n")
 run("a newer one is offered again", "w,m50,B,A", LAUNCH, files="old", keep_cfg=True, tag="v1.0.9")
 run("release without this file", "w,m50,A", LAUNCH, files="old", no_asset=1)
 run("own path unknown: no offer", "w,m50,A", LAUNCH, self_nro="")
+
+# without L held: straight into the game unless there is something to say. "1.0.6" is the version inside the .nro given
+import struct
+_b = nro.read_bytes(); _n = struct.unpack_from("<I", _b, 0x18)[0]; HAVE = _b[_n + struct.unpack_from("<Q", _b, _n + 0x18)[0] + 0x3060:][:16].rstrip(b"\0").decode()
+A = dict(panel=False)
+run("auto: offline, complete", "a", LAUNCH, api_url="-offline", **A)
+run("auto: online, up to date", "a", LAUNCH, tag="v" + HAVE, **A)
+run("auto: GitHub answers 403", "a", LAUNCH, api=403, **A)
+run("auto: GitHub never answers", "a", LAUNCH, hang=1, **A)
+run("auto: no route to GitHub", "a", LAUNCH, api_url="http://127.0.0.1:1", **A)
+run("auto: files missing, offline: stays", "a,sauto_part_es,+", EXIT, port=part, api_url="-offline", lang="es", **A)
+run("auto: nothing installed: stays", "a,+", EXIT, port=empty, tag="v1.0.0", **A)
+run("auto: new version of this app: asks", "a,sauto_offer_es", RUN, lang="es", files="old", **A)
+run("auto: later: into the game", "w,m50,B,a", LAUNCH, files="old", **A)
+run("auto: update accepted", "w,m50,A,w,m50,A", EXIT, files="new", **A)
+run("auto: update failed, go on: game", "w,m50,A,w,m50,B,a", LAUNCH, files="old", gone=1, **A)
+run("auto: new port only: tells", "a,sauto_port_es", RUN, lang="es", no_asset=1, tag="v9.0.0", **A)
+run("auto: new port, play", "a,A", LAUNCH, no_asset=1, tag="v9.0.0", **A)
+run("auto: new port, skip: game", "a,X,a", LAUNCH, no_asset=1, tag="v9.0.0", **A)
+assert cfg.read_text() == "skip=9.0.0\n"
+cfg.write_text("skip=9.0.0\n")
+run("auto: skipped before: game", "a", LAUNCH, no_asset=1, tag="v9.0.0", keep_cfg=True, **A)
+run("L held: stays in the panel", "a,+", EXIT, tag="v" + HAVE)
 
 if pics:
     pics.mkdir(parents=True, exist_ok=True)

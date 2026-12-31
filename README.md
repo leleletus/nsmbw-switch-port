@@ -148,6 +148,8 @@ fps counter and writes no logs**: the game starts in silent mode and only saves 
 
 The diagnostic aids are optional and are only enabled if the user asks for them:
 
+- Update notice: with internet, the game asks GitHub at the start for the latest version (at most about 4 seconds) and only
+  stops if there is a newer one. `check_updates = false` in the `[switch]` section turns it off.
 - On-screen display: `fps_overlay = true` in the `[switch]` section of `config.toml`. It shows fps, average and worst frame time,
   resolution, CPU and GPU clocks, the load of every core available to the game, and RAM. No measurable cost on Switch 1.
 - Detailed log and profiler: a `debug.toml` file next to the `.nro` (see `tools/switchctl/debug.toml.maestro`,

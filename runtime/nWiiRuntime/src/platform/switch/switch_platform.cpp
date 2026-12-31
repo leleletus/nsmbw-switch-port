@@ -4,6 +4,7 @@ extern "C" char *fake_heap_start;  // libnx: start of the newlib heap (Switch 1)
 #include "switch_platform.h"
 #include "tick.h"
 #include "switch_input.h"
+#include "update_check.h"
 #include "sysclk_client.h"
 #include "switch_audio.h"
 #include "switch_profiler.h"
@@ -101,6 +102,7 @@ constexpr const char *kDefaultTomlEn =
     "motion = true             # tilt/shake by moving the controller (false = buttons only)\n"
     "tilt_invert = false       # true = reversed tilt\n"
     "fps_overlay = false       # true = on-screen fps, frame time and load of the render and game threads\n"
+    "check_updates = true      # with internet, ask GitHub at the start whether there is a newer version\n"
 #ifdef __SWITCH2__
     "cpu_boost = \"auto\"        # faster CPU clock (1523 MHz) only when needed: it halves the GPU clock (true = always, false = never)\n"
 #else
@@ -156,6 +158,7 @@ constexpr const char *kDefaultTomlEs =
     "motion = true             # inclinar/sacudir girando el mando (false = solo botones)\n"
     "tilt_invert = false       # true = inclinación al revés\n"
     "fps_overlay = false       # true = fps, tiempo de fotograma y carga de los hilos en pantalla\n"
+    "check_updates = true      # con internet, pregunta a GitHub al empezar si hay una versión nueva\n"
 #ifdef __SWITCH2__
     "cpu_boost = true          # CPU más rápida mientras juegas (1100 -> 1523 MHz)\n"
 #else
@@ -470,6 +473,7 @@ void load_switch_options() {
     flag(sw, "motion", "NWII_NX_NO_MOTION", false);
     flag(sw, "tilt_invert", "NWII_NX_TILT_INVERT", true);
     flag(sw, "fps_overlay", "NWII_FPS_OVERLAY", true);  // r10: on-screen fps / frame time / thread load
+    flag(sw, "check_updates", "NWII_NX_NO_UPDATE_CHECK", false);
     flag(sw, "cpu_boost", "NWII_NX_CPUBOOST", true);
     // m6r: CPU MHz asked from sys-clk (sysclk_client.cpp); 0 = none
     if (auto v = sw["cpu_mhz"].value<int64_t>()) apply_env("NWII_NX_CPU_MHZ", std::to_string(*v));
@@ -556,9 +560,9 @@ void make_dirs_for(const std::string &file_prefix) {
 }
 
 // ---------------------------------------------------------------- messages
-// Shown before SDL owns the display, with the screens shared by the ports (kit/lnx_ui.h). Returns true to continue (A) and
-// false to quit (+, or the system asked us to exit). `qr`: address drawn as a code next to the text, or null.
-bool message_screen(const char *title, const std::string &text, bool allow_continue, const char *qr = nullptr) {
+// Shown before SDL owns the display, with the screens shared by the ports (kit/lnx_ui.h). Waits for one of `keys` and returns it;
+// 0 when the system asks us to exit. `qr`: address drawn as a code next to the text, or null.
+u64 ask_screen(const char *title, const std::string &text, const char *buttons, u64 keys, const char *qr) {
   svcOutputDebugString(text.c_str(), text.size());
   padConfigureInput(1, HidNpadStyleSet_NpadStandard);
   PadState pad;
@@ -567,7 +571,7 @@ bool message_screen(const char *title, const std::string &text, bool allow_conti
   const bool pl = R_SUCCEEDED(plInitialize(PlServiceType_User));
   PlFontData font;
   Framebuffer fb;
-  bool cont = false;
+  u64 pressed = 0;
   if (pl && R_SUCCEEDED(plGetSharedFontByType(&font, PlSharedFontType_Standard)) && lnx_ui_font(font.address) == 0 &&
       R_SUCCEEDED(framebufferCreate(&fb, nwindowGetDefault(), LNX_SCREEN_W, LNX_SCREEN_H, PIXEL_FORMAT_RGBA_8888, 2))) {
     framebufferMakeLinear(&fb);
@@ -584,16 +588,11 @@ bool message_screen(const char *title, const std::string &text, bool allow_conti
                   tr("PC tool and instructions. Scan it with your phone.",
                      "Herramienta para PC e instrucciones. Escanéalo con el móvil."), 4, 1);
     }
-    lnx_ui_buttons(&theme, allow_continue ? tr("[A] Continue anyway [+] Exit", "[A] Continuar de todos modos [+] Salir")
-                                          : tr("[+] Exit", "[+] Salir"));
+    lnx_ui_buttons(&theme, buttons);
     while (appletMainLoop()) {
       padUpdate(&pad);
-      const u64 down = padGetButtonsDown(&pad);
-      if (down & HidNpadButton_Plus) break;
-      if (allow_continue && (down & HidNpadButton_A)) {
-        cont = true;
-        break;
-      }
+      pressed = padGetButtonsDown(&pad) & keys;
+      if (pressed) break;
       u32 stride = 0;
       u8 *out = (u8 *)framebufferBegin(&fb, &stride);
       for (int y = 0; y < LNX_SCREEN_H; ++y)
@@ -603,7 +602,15 @@ bool message_screen(const char *title, const std::string &text, bool allow_conti
     framebufferClose(&fb);
   }
   if (pl) plExit();
-  return cont;
+  return pressed;
+}
+
+// True to continue (A), false to quit.
+bool message_screen(const char *title, const std::string &text, bool allow_continue, const char *qr = nullptr) {
+  return ask_screen(title, text,
+                    allow_continue ? tr("[A] Continue anyway [+] Exit", "[A] Continuar de todos modos [+] Salir")
+                                   : tr("[+] Exit", "[+] Salir"),
+                    HidNpadButton_Plus | (allow_continue ? HidNpadButton_A : 0), qr) & HidNpadButton_A;
 }
 
 constexpr const char *kToolUrl = "https://github.com/leleletus/nsmbw-switch-port";
@@ -656,6 +663,26 @@ bool check_game_files() {
   }
 #endif
   return true;
+}
+
+// With everything in place the game starts at once, unless there is internet and a newer version. False = quit.
+bool g_update_checked = false;  // NSMBWnx Setup has just asked
+bool check_update() {
+  constexpr const char *kSkip = "sdmc:/switch/NSMBWnx-Setup.cfg";  // shared with NSMBWnx Setup
+  std::string latest;
+  if (g_update_checked || env_on("NWII_NX_NO_UPDATE_CHECK") || !newer_release(kSkip, latest)) return true;
+  const u64 key = ask_screen(
+      tr("New version", "Hay una versión nueva"),
+      std::string(tr("Version ", "Salió la versión ")) + latest + tr(" of the port is out. You have ", " del port. Tienes la ") +
+          this_version() +
+          tr(".\n\nBuild it again on the PC with your copy of the game and copy the new NSMBWnx.nro to the SD card. Your saves "
+             "and settings are kept.",
+             ".\n\nConstrúyelo otra vez en el PC con tu copia del juego y copia el NSMBWnx.nro nuevo a la SD. Tus partidas y "
+             "ajustes se conservan."),
+      tr("[A] Play [X] Skip this version [+] Exit", "[A] Jugar [X] Saltar esta versión [+] Salir"),
+      HidNpadButton_A | HidNpadButton_X | HidNpadButton_Plus, kToolUrl);
+  if (key & HidNpadButton_X) skip_release(kSkip, latest);
+  return key & (HidNpadButton_A | HidNpadButton_X);
 }
 
 uint64_t mem_info(InfoType what) {
@@ -832,6 +859,10 @@ static void boost_governor_start();
 
 bool early_init(int *argc, char ***argv) {
   boot_step("start");
+  if (*argc >= 2 && std::strcmp((*argv)[*argc - 1], "--checked") == 0) {
+    g_update_checked = true;
+    --*argc;
+  }
   choose_root(*argc, *argv);
   note_thread(kThreadMain);
   clkrstInitialize();  // r10b: the fps_log line reports the real CPU/GPU clocks
@@ -893,6 +924,7 @@ bool early_init(int *argc, char ***argv) {
 
   if (!check_game_files()) return false;
   if (!check_memory()) return false;
+  if (!check_update()) return false;
 
   boot_step("game files and memory ok");
   // Switch 1, opt-in: CPU at 1785 MHz (the GPU drops to 76.8 MHz while boosted). Switch 2: see boost_governor.

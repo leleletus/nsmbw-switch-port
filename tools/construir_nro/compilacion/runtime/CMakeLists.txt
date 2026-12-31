@@ -33,7 +33,12 @@ endif()
 set(_nx_platform ${NWII_RUNTIME_DIR}/src/platform/switch/switch_platform.cpp)
 target_sources(nwiiruntime PRIVATE
     ${NWII_RUNTIME_DIR}/src/platform/switch/switch_input.cpp
-    ${_nx_platform})
+    ${_nx_platform}
+    ${NWII_RUNTIME_DIR}/src/platform/switch/update_check.cpp)
+file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/../../../../VERSION _nx_version LIMIT_COUNT 1)
+set_source_files_properties(${NWII_RUNTIME_DIR}/src/platform/switch/update_check.cpp TARGET_DIRECTORY nwiiruntime
+    PROPERTIES COMPILE_DEFINITIONS "NSMBWNX_VERSION=\"${_nx_version}\"")
+target_link_libraries(nwiiruntime PUBLIC curl z)
 
 # El código nativo sale de un main.dol exacto (NSMBW EE. UU. rev 1); el NRO rechaza (con un mensaje) otras
 # revisiones/regiones por su SHA-256.

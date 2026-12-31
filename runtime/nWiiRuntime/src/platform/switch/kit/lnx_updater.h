@@ -44,6 +44,7 @@ typedef struct {
     const char *user_agent;       /* e.g. "Funkin-NX-Updater/1.0" */
     const char *update_cfg_path;  /* e.g. "sdmc:/switch/Friday-Night-Funkin/update.cfg" */
     const char *api_base;         /* NULL = https://api.github.com (tests use a local server) */
+    long timeout_s;               /* for the whole check; 0 = 8 */
     int is_dev_build;             /* 1 = show warning that update replaces test build with public */
 } lnx_updater_cfg;
 
@@ -477,7 +478,7 @@ static inline int lnx_check_latest_release(const lnx_updater_cfg *cfg, lnx_updat
     snprintf(url, sizeof(url), "%s/repos/%s/releases/latest", cfg->api_base ? cfg->api_base : "https://api.github.com", cfg->repo);
     char *reply = (char *)malloc(524288);
     if (!reply) return -1;
-    long n = lnx_http_get(url, cfg->user_agent, 8, reply, 524288, http_status);
+    long n = lnx_http_get(url, cfg->user_agent, cfg->timeout_s ? cfg->timeout_s : 8, reply, 524288, http_status);
     int rc = -1;
     if (n > 0 && *http_status == 200) {
         rc = lnx_parse_github_release(reply, cfg, offer);

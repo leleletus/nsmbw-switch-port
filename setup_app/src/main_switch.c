@@ -65,7 +65,10 @@ int main(int argc, char **argv) {
 
     int net = online();
     if (net) net = R_SUCCEEDED(socketInitializeDefault());
-    app_config cfg = {PORT_DIR, self, SKIP_FILE, APP_VERSION, API_BASE, spanish(), net};
+    app_config cfg = {PORT_DIR, self, SKIP_FILE, APP_VERSION, API_BASE, spanish(), net, 0};
+    /* L held while opening: the panel, instead of going straight into the game */
+    padUpdate(&pad);
+    cfg.panel = (padGetButtons(&pad) & HidNpadButton_L) != 0;
     app_start(&cfg);
 
     while (appletMainLoop() && result == APP_RUN) {
@@ -75,6 +78,7 @@ int main(int argc, char **argv) {
                           (d & HidNpadButton_Y ? KEY_Y : 0) | (d & HidNpadButton_Plus ? KEY_PLUS : 0));
         appletSetAutoSleepDisabled(app_busy());
         if (app_tick()) app_draw();
+        if (result == APP_RUN) result = app_auto();
 #ifdef SETUP_TEST /* emulator runs: saves the finished screen, then presses a button (make TEST=KEY_A) */
         static int quiet;
         quiet = app_busy() ? 0 : quiet + 1;
@@ -95,6 +99,10 @@ int main(int argc, char **argv) {
     framebufferClose(&fb);
     free(canvas);
     plExit();
-    if (result == APP_LAUNCH && envHasNextLoad()) envSetNextLoad(app_port_nro(), app_port_nro());
+    if (result == APP_LAUNCH && envHasNextLoad()) {
+        static char args[600];
+        snprintf(args, sizeof(args), "%s%s", app_port_nro(), app_port_knows_checked() ? " --checked" : "");
+        envSetNextLoad(app_port_nro(), args);
+    }
     return 0;
 }

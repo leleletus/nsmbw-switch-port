@@ -3,13 +3,15 @@
 A small homebrew program (Switch 1 and Switch 2) for people who install the port. It contains nothing from the game, so unlike
 `NSMBWnx.nro` it can be downloaded.
 
+**With everything in place it goes straight into the game.** It only stops when something is missing or when, with internet, there is a
+newer version. Without internet, or if GitHub does not answer in about 4 seconds, the game starts. Hold L while opening it to see the panel.
+
 - Checks that `sdmc:/switch/NSMBWnx/NSMBWnx.nro` is there and complete, and shows its version.
 - Checks the game files: `main.dol` by SHA-256 and every other file against the disc's own list (`fst.bin`), so an interrupted
   copy is found before playing. It only reads them.
 - If something is missing, shows the steps and a QR code of this repository, where the PC tool is.
 - Says when a new version of the port is out. The port itself has to be built again on the PC.
 - Updates itself from this repository's releases: asks first, checks size and SHA-256, and keeps the old file until the next start.
-- Starts the game with A.
 
 It works offline too; only the update check needs internet. English, or Spanish when the console is in Spanish.
 

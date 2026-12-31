@@ -16,13 +16,16 @@ typedef struct {
     const char *api_base;   /* NULL = GitHub */
     int spanish;
     int online;
+    int panel;              /* stay in the panel instead of starting the game when nothing needs attention */
 } app_config;
 
 void app_start(const app_config *cfg);   /* starts the checks on worker threads */
 int app_keys(unsigned down);             /* APP_* */
 int app_tick(void);                      /* 1 when the picture changed */
 void app_draw(void);                     /* into the lnx_ui target */
+int app_auto(void);                      /* APP_LAUNCH once everything is ready and there is nothing to tell, else APP_RUN */
 int app_busy(void);                      /* a check or a download is running */
 void app_stop(void);                     /* cancels and waits for the threads */
 const char *app_port_nro(void);          /* what APP_LAUNCH starts */
+int app_port_knows_checked(void);        /* that version accepts --checked: it does not ask GitHub again */
 #endif

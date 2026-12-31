@@ -25,6 +25,7 @@ enum { NET_OFF, NET_RUNNING, NET_OK, NET_FAILED };
 static app_config C;
 static lnx_theme theme;
 static int screen, dirty, last_step;
+static int stay, dismissed;   /* the player looked at the help; the player answered the update offer */
 static char port_nro[512], data_dir[512], user_agent[64], app_name[64];
 
 /* Written by one worker each, read by the UI after its *_done / net flag is set. */
@@ -74,6 +75,7 @@ static void *net_run(void *u) {
     g.user_agent = user_agent;
     g.update_cfg_path = C.skip_file;
     g.api_base = C.api_base;
+    g.timeout_s = 4; /* the game waits for this */
     int ok = lnx_check_latest_release(&g, &release, &status) == 0;
     __sync_synchronize();
     net = ok ? NET_OK : NET_FAILED;
@@ -118,6 +120,7 @@ static int ready(void) { return check_done && nro_state == 0 && data.state == DA
 static int port_outdated(void) {
     return check_done && nro_state == 0 && net == NET_OK && lnx_compare_versions(release.version, nro_version) > 0;
 }
+static int port_notice(void) { return port_outdated() && !dismissed && !lnx_is_version_skipped(C.skip_file, release.version); }
 static int can_update(void) { return net == NET_OK && release.available && C.self_nro[0]; }
 
 static void download(void) {
@@ -141,7 +144,10 @@ int app_keys(unsigned k) {
         if (k & KEY_PLUS) return APP_EXIT;
         if ((k & KEY_A) && ready()) return APP_LAUNCH;
         if ((k & KEY_X) && can_update()) go(OFFER);
-        else if (k & KEY_Y) go(PC_HELP);
+        else if ((k & KEY_X) && port_notice()) {
+            lnx_write_skip_version(C.skip_file, release.version);
+            go(HOME);
+        } else if (k & KEY_Y) stay = 1, go(PC_HELP);
         break;
     case PC_HELP:
         if (k & KEY_PLUS) return APP_EXIT;
@@ -149,7 +155,7 @@ int app_keys(unsigned k) {
         break;
     case OFFER:
         if (k & KEY_A) download();
-        else if (k & KEY_B) go(HOME);
+        else if (k & KEY_B) dismissed = 1, go(HOME);
         else if (k & KEY_X) {
             lnx_write_skip_version(C.skip_file, release.version);
             release.available = 0;
@@ -161,7 +167,7 @@ int app_keys(unsigned k) {
         break;
     case FAILED:
         if (k & KEY_A) download();
-        else if (k & KEY_B) go(HOME);
+        else if (k & KEY_B) dismissed = 1, go(HOME);
         break;
     case RESTART:
         if (k & (KEY_A | KEY_PLUS)) return APP_EXIT;
@@ -195,6 +201,14 @@ int app_tick(void) {
     dirty = 0;
     return d;
 }
+
+int app_auto(void) {
+    if (C.panel || stay || screen != HOME || !ready() || net == NET_RUNNING) return APP_RUN;
+    if ((can_update() && !dismissed) || port_notice()) return APP_RUN;
+    return APP_LAUNCH;
+}
+
+int app_port_knows_checked(void) { return lnx_compare_versions(nro_version, "1.0.7") >= 0; }
 
 int app_busy(void) { return !check_done || net == NET_RUNNING || screen == DOWNLOADING; }
 
@@ -266,7 +280,7 @@ static void draw_home(void) {
                    "Herramienta para PC e instrucciones. Escanéalo con el móvil o pulsa Y para ver los pasos."));
     char keys[160];
     snprintf(keys, sizeof(keys), "%s%s%s%s", ready() ? T("[A] Play ", "[A] Jugar ") : "",
-             can_update() ? T("[X] Update this app ", "[X] Actualizar esta app ") : "", T("[Y] PC steps ", "[Y] Pasos en el PC "), T("[+] Exit", "[+] Salir"));
+             can_update() ? T("[X] Update this app ", "[X] Actualizar esta app ") : port_notice() ? T("[X] Skip this version ", "[X] Saltar esta versión ") : "", T("[Y] PC steps ", "[Y] Pasos en el PC "), T("[+] Exit", "[+] Salir"));
     lnx_ui_buttons(&theme, keys);
 }
 
