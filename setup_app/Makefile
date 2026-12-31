@@ -4,7 +4,7 @@ VERSION ?= $(shell cat ../VERSION)
 KITDIR := ../runtime/nWiiRuntime/src/platform/switch/kit
 OUT ?= NSMBWnx-Setup
 SRC := src/app.c src/checks.c
-KIT := $(wildcard $(KITDIR)/*.h) ../VERSION src/app.h src/checks.h
+KIT := $(wildcard $(KITDIR)/*.h) $(KITDIR)/../disc_files.h ../VERSION src/app.h src/checks.h
 WARN := -Wall -Wextra -Wno-missing-field-initializers
 
 ifneq ($(MAKECMDGOALS),pc)

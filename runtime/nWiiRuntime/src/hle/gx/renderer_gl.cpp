@@ -7939,96 +7939,26 @@ std::string CaptureSave(int kind, unsigned fbo, int x0, int y0, int x1, int y1) 
 } // namespace nwii::runtime::gx
 
 // ---- r10: on-screen performance overlay ----------------------------------
-// config.toml [switch] fps_overlay = true (or debug.toml, or NWII_FPS_OVERLAY=1
-// on PC). A small picture drawn by the CPU, uploaded and copied (nearest) onto
-// the default framebuffer right before every present: no shader, no geometry.
-//   60  16.7 MS  MAX 18     fps of the last ~0.5 s; mean and worst frame time
-//   (bars)                  the last 60 frame times, 0-50 ms, marks at 16.7/33.3
-//   RES 1516X1080>1920X1080 picture the game draws > output
-//   CPU 1020 GPU 460 MHZ    Switch: real clocks
-//   C0 (bar) 35%            Switch: every core this program may use, all its threads
-//   DRAW 26% GAME 55%       Switch: render and game threads, share of one core
-//   RAM 398/3189 MB         Switch: program + heap taken / given by the system
+// Hidden unless config.toml [switch] fps_overlay = true (or debug.toml, or NWII_FPS_OVERLAY=1 on PC) or the players hold - and +
+// for 1.5 s (switch_input.cpp). The picture is the one shared by the ports (kit/lnx_hud.h), drawn by the CPU; here it is uploaded
+// and copied (nearest) onto the default framebuffer right before every present: no shader, no geometry.
+#include "../../platform/switch/kit/lnx_hud.h"
 #ifdef __SWITCH__
 #include "../../platform/switch/switch_platform.h"
 #endif
 namespace nwii::runtime::gx {
-namespace {
-struct Hud {
-  static constexpr int W = 150, H = 160;
-  uint32_t px[W * H];  // row 0 = top
-  static constexpr uint32_t rgb(int r, int g, int b) { return 0xFF000000u | (uint32_t)b << 16 | (uint32_t)g << 8 | (uint32_t)r; }
-  void rect(int x, int y, int w, int h, uint32_t c) {
-    for (int j = std::max(0, y); j < std::min(H, y + h); ++j)
-      for (int i = std::max(0, x); i < std::min(W, x + w); ++i) px[j * W + i] = c;
-  }
-  // 5x7 glyphs, one byte per row, bit 4 = left column.
-  static const uint8_t *glyph(char ch) {
-    static const uint8_t kDigit[10][7] = {
-        {14, 17, 19, 21, 25, 17, 14}, {4, 12, 4, 4, 4, 4, 14}, {14, 17, 1, 2, 4, 8, 31}, {31, 2, 4, 2, 1, 17, 14},
-        {2, 6, 10, 18, 31, 2, 2}, {31, 16, 30, 1, 1, 17, 14}, {6, 8, 16, 30, 17, 17, 14}, {31, 1, 2, 4, 8, 8, 8},
-        {14, 17, 17, 14, 17, 17, 14}, {14, 17, 17, 15, 1, 2, 12}};
-    static const uint8_t kAlpha[26][7] = {
-        {14, 17, 17, 31, 17, 17, 17}, {30, 17, 17, 30, 17, 17, 30}, {14, 17, 16, 16, 16, 17, 14}, {28, 18, 17, 17, 17, 18, 28},
-        {31, 16, 16, 30, 16, 16, 31}, {31, 16, 16, 30, 16, 16, 16}, {14, 17, 16, 23, 17, 17, 15}, {17, 17, 17, 31, 17, 17, 17},
-        {14, 4, 4, 4, 4, 4, 14}, {7, 2, 2, 2, 2, 18, 12}, {17, 18, 20, 24, 20, 18, 17}, {16, 16, 16, 16, 16, 16, 31},
-        {17, 27, 21, 21, 17, 17, 17}, {17, 17, 25, 21, 19, 17, 17}, {14, 17, 17, 17, 17, 17, 14}, {30, 17, 17, 30, 16, 16, 16},
-        {14, 17, 17, 17, 21, 18, 13}, {30, 17, 17, 30, 20, 18, 17}, {15, 16, 16, 14, 1, 1, 30}, {31, 4, 4, 4, 4, 4, 4},
-        {17, 17, 17, 17, 17, 17, 14}, {17, 17, 17, 17, 17, 10, 4}, {17, 17, 17, 21, 21, 21, 10}, {17, 17, 10, 4, 10, 17, 17},
-        {17, 17, 17, 10, 4, 4, 4}, {31, 1, 2, 4, 8, 16, 31}};
-    static const uint8_t kPct[7] = {24, 25, 2, 4, 8, 19, 3}, kDot[7] = {0, 0, 0, 0, 0, 12, 12}, kSlash[7] = {0, 1, 2, 4, 8, 16, 0},
-                         kGt[7] = {8, 4, 2, 1, 2, 4, 8}, kDash[7] = {0, 0, 0, 31, 0, 0, 0}, kNone[7] = {};
-    if (ch >= '0' && ch <= '9') return kDigit[ch - '0'];
-    if (ch >= 'A' && ch <= 'Z') return kAlpha[ch - 'A'];
-    return ch == '%' ? kPct : ch == '.' ? kDot : ch == '/' ? kSlash : ch == '>' ? kGt : ch == '-' ? kDash : kNone;
-  }
-  void text(int x, int y, const char *t, uint32_t c, int k = 1) {
-    for (; *t; ++t, x += 6 * k) {
-      const uint8_t *g = glyph(*t);
-      for (int r = 0; r < 7; ++r)
-        for (int b = 0; b < 5; ++b)
-          if (g[r] >> (4 - b) & 1) rect(x + b * k, y + r * k, k, k, c);
-    }
-  }
-};
-} // namespace
+lnx_hud g_perf_hud{};  // also used where the buttons are read
 
 void DrawPerfOverlay() {
-  static const bool on = NWII_ENV("NWII_FPS_OVERLAY") != nullptr;
-  if (!on) return;
-  using clk = std::chrono::steady_clock;
-  constexpr int kHist = 60;
-  static float hist[kHist] = {};
-  static int hpos = 0, hcount = 0, win_frames = 0, fps_shown = 0;
-  static float win_max = 0.f, avg_shown = 0.f, max_shown = 0.f;
-  static clk::time_point last{}, win_start{};
-  const clk::time_point now = clk::now();
-  if (last != clk::time_point{}) {
-    const float ms = std::chrono::duration<float, std::milli>(now - last).count();
-    hist[hpos] = ms;
-    win_max = std::max(win_max, ms);
-    hpos = (hpos + 1) % kHist;
-    hcount = std::min(hcount + 1, kHist);
-  } else {
-    win_start = now;
-  }
-  last = now;
-  ++win_frames;
-#ifdef __SWITCH__
-  static nwii::runtime::nx::OverlayStats st;
-#endif
-  const float win_s = std::chrono::duration<float>(now - win_start).count();
-  if (win_s >= 0.5f) {
-    fps_shown = (int)std::lround(win_frames / win_s);
-    avg_shown = 1000.f * win_s / win_frames;
-    max_shown = win_max;
-    win_max = 0.f;
-    win_frames = 0;
-    win_start = now;
-#ifdef __SWITCH__
-    nwii::runtime::nx::overlay_stats(&st);
-#endif
-  }
+  static const bool ready = [] {
+    lnx_hud_show(&g_perf_hud, NWII_ENV("NWII_FPS_OVERLAY") != nullptr);
+    return true;
+  }();
+  (void)ready;
+  const uint64_t now = (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(
+                           std::chrono::steady_clock::now().time_since_epoch()).count();
+  lnx_hud_frame(&g_perf_hud, now);
+  if (!lnx_hud_visible(&g_perf_hud)) return;
 
   SDL_Window *win = GX_HostWindow();
   if (!win) return;
@@ -8036,72 +7966,21 @@ void DrawPerfOverlay() {
   GX_HostDrawable(win, &w, &h);
   if (w <= 0 || h <= 0) return;
 
-  // The picture is drawn and uploaded every 6th frame (10 times a second): in between only the blit is paid.
-  static Hud hud;
-  static int ph = 0, since = 1000;
-  const bool redraw = ++since >= 6;
-  if (redraw) {
-  since = 0;
-  constexpr uint32_t kGreen = Hud::rgb(51, 217, 76), kYellow = Hud::rgb(242, 217, 51), kOrange = Hud::rgb(242, 140, 38),
-                     kRed = Hud::rgb(242, 51, 46), kPanel = Hud::rgb(10, 10, 13), kTrack = Hud::rgb(46, 46, 51),
-                     kMark = Hud::rgb(140, 140, 148), kText = Hud::rgb(225, 225, 230);
-  auto ms_color = [&](float ms) { return ms <= 17.5f ? kGreen : ms <= 25.f ? kYellow : ms <= 34.f ? kOrange : kRed; };
-  [[maybe_unused]] auto load_color = [&](float l) { return l < 0.70f ? kGreen : l < 0.90f ? kYellow : kRed; };
-  constexpr int M = 3, L = 9;  // margin, line height
-  char t[48];
-  hud.rect(0, 0, Hud::W, Hud::H, kPanel);
-  int y = M;
-  const int f = std::min(fps_shown, 999);
-  std::snprintf(t, sizeof t, "%d", f);
-  hud.text(M, y, t, f >= 58 ? kGreen : f >= 45 ? kYellow : f >= 28 ? kOrange : kRed, 2);
-  std::snprintf(t, sizeof t, "AVG %.1f MS", std::min(avg_shown, 999.f));
-  hud.text(M + 60, y, t, kText);
-  std::snprintf(t, sizeof t, "MAX %.1f MS", std::min(max_shown, 999.f));
-  hud.text(M + 60, y + 8, t, ms_color(max_shown));
-  y += 18;
-  constexpr int gh = 24, bw = (Hud::W - 2 * M) / kHist;
-  hud.rect(M, y, Hud::W - 2 * M, gh, kTrack);
-  for (int i = 0; i < hcount; ++i) {
-    const float ms = hist[(hpos - hcount + i + kHist) % kHist];
-    const int bh = std::max(1, (int)(std::min(ms, 50.f) / 50.f * gh));
-    hud.rect(M + 12 + (kHist - hcount + i) * bw, y + gh - bh, bw, bh, ms_color(ms));
-  }
-  hud.rect(M, y + gh - 1 - gh * 167 / 500, Hud::W - 2 * M, 1, kMark);
-  hud.rect(M, y + gh - 1 - gh * 333 / 500, Hud::W - 2 * M, 1, kMark);
-  y += gh + 3;
-  std::snprintf(t, sizeof t, "RES %dX%d>%dX%d", s_present_w, s_present_h, w, h);
-  hud.text(M, y, t, kText);
-  y += L;
+  static lnx_hud_stats st{};
+  st.res_w = s_present_w;
+  st.res_h = s_present_h;
+  st.out_w = w;
+  st.out_h = h;
 #ifdef __SWITCH__
-  if (st.cpu_mhz || st.gpu_mhz) {
-    std::snprintf(t, sizeof t, "CPU %d GPU %d MHZ", st.cpu_mhz, st.gpu_mhz);
-    hud.text(M, y, t, kText);
-    y += L;
-  }
-  for (int i = 0; i < st.cores; ++i, y += L) {
-    std::snprintf(t, sizeof t, "C%d", i);
-    hud.text(M, y, t, kText);
-    constexpr int bx = M + 16, bl = 98;
-    hud.rect(bx, y, bl, 7, kTrack);
-    const float l = st.core[i];
-    if (l < 0.f) { hud.text(bx + bl + 4, y, "--", kText); continue; }
-    hud.rect(bx, y, (int)(bl * l + 0.5f), 7, load_color(l));
-    std::snprintf(t, sizeof t, "%3d%%", (int)std::lround(l * 100.f));
-    hud.text(bx + bl + 4, y, t, kText);
-  }
-  if (st.render >= 0.f && st.game >= 0.f) {
-    std::snprintf(t, sizeof t, "DRAW %d%% GAME %d%%", (int)std::lround(st.render * 100.f), (int)std::lround(st.game * 100.f));
-    hud.text(M, y, t, kText);
-    y += L;
-  }
-  if (st.ram_used) {
-    std::snprintf(t, sizeof t, "RAM %d/%d MB", st.ram_used, st.ram_total);
-    hud.text(M, y, t, kText);
-    y += L;
+  static uint64_t asked = 0;
+  if (now - asked >= 500'000'000ull) {
+    asked = now;
+    nwii::runtime::nx::overlay_stats(&st);
   }
 #endif
-  ph = std::min(y + M - 2, (int)Hud::H);
-  }
+  int pw = 0, ph = 0, redraw = 0;
+  const uint32_t *px = lnx_hud_draw(&g_perf_hud, &st, &pw, &ph, &redraw);
+  if (!px) return;
 
   static GLuint tex = 0, fbo = 0;
   GLint old_draw = 0, old_read = 0, old_align = 4, old_unit = GL_TEXTURE0, old_tex = 0;
@@ -8118,18 +7997,18 @@ void DrawPerfOverlay() {
     glBindTexture(GL_TEXTURE_2D, tex);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, Hud::W, Hud::H, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, LNX_HUD_W, LNX_HUD_H, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
     glGenFramebuffers(1, &fbo);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
     glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
   }
   glBindTexture(GL_TEXTURE_2D, tex);
-  if (redraw) glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, Hud::W, ph, GL_RGBA, GL_UNSIGNED_BYTE, hud.px);
+  if (redraw) glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, LNX_HUD_W, ph, GL_RGBA, GL_UNSIGNED_BYTE, px);
   glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
   glDisable(GL_SCISSOR_TEST);
   const int k = std::max(1, h / 360), x0 = 4 * k, top = h - 4 * k;  // 2 screen pixels per point at 720p, 3 at 1080p
-  glBlitFramebuffer(0, 0, Hud::W, ph, x0, top, x0 + Hud::W * k, top - ph * k, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+  glBlitFramebuffer(0, 0, LNX_HUD_W, ph, x0, top, x0 + LNX_HUD_W * k, top - ph * k, GL_COLOR_BUFFER_BIT, GL_NEAREST);
   if (sc_on) glEnable(GL_SCISSOR_TEST);
   glBindTexture(GL_TEXTURE_2D, (GLuint)old_tex);
   glActiveTexture((GLenum)old_unit);

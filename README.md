@@ -148,9 +148,12 @@ fps counter and writes no logs**: the game starts in silent mode and only saves 
 
 The diagnostic aids are optional and are only enabled if the user asks for them:
 
+- Game files: at the start the `.nro` checks by name and size that every file of the disc is there and, if one is missing, says
+  which. If you changed files on purpose, `check_files = false` in the `[switch]` section of `config.toml` turns it off.
 - Update notice: with internet, the game asks GitHub at the start for the latest version (at most about 4 seconds) and only
   stops if there is a newer one. `check_updates = false` in the `[switch]` section turns it off.
-- On-screen display: `fps_overlay = true` in the `[switch]` section of `config.toml`. It shows fps, average and worst frame time,
+- Performance panel: hidden while playing. **Hold − and + together for 1.5 seconds** to show or hide it (not with a single
+  Joy-Con, which only has one of them). With `fps_overlay = true` in `[switch]` it is there from the start. It shows fps, average and worst frame time,
   resolution, CPU and GPU clocks, the load of every core available to the game, and RAM. No measurable cost on Switch 1.
 - Detailed log and profiler: a `debug.toml` file next to the `.nro` (see `tools/switchctl/debug.toml.maestro`,
   which is the one used for measuring). It costs performance; **delete it to play**.

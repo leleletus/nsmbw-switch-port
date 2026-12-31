@@ -1,5 +1,6 @@
 #ifdef __SWITCH__
 #include "switch_input.h"
+#include "switch_platform.h"
 #include "tick.h"
 
 #include "runtime/config.h"
@@ -12,6 +13,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+
+namespace nwii::runtime::gx { extern lnx_hud g_perf_hud; }  // renderer_gl.cpp
 
 namespace nwii::runtime::nx {
 
@@ -59,6 +62,7 @@ struct Player {
   // applet hotkey
   int chord_frames = 0;
   int style = -1;
+  lnx_hud_keys hud_keys{};  // - and + together: performance overlay
 };
 
 std::once_flag g_init_once;
@@ -362,8 +366,11 @@ static Pad poll_pad_raw(int player) {
     p.one = k & (HidNpadButton_X | HidNpadButton_Y);
     p.a = k & HidNpadButton_L;
     p.b = k & HidNpadButton_ZL;
-    p.plus = k & HidNpadButton_Plus;
-    p.minus = k & HidNpadButton_Minus;
+    int plus = (k & HidNpadButton_Plus) != 0, minus = (k & HidNpadButton_Minus) != 0;
+    if (lnx_hud_buttons(&gx::g_perf_hud, &pl.hud_keys, &plus, &minus, armTicksToNs(now_tick)))
+      std::printf("[NX-INPUT] performance overlay %s (- and +)\n", lnx_hud_visible(&gx::g_perf_hud) ? "shown" : "hidden");
+    p.plus = plus;
+    p.minus = minus;
     chord = (k & HidNpadButton_StickL) && (k & HidNpadButton_StickR);
     p.home = (k & HidNpadButton_StickR) && !(k & HidNpadButton_StickL);
     p.shake = k & (HidNpadButton_R | HidNpadButton_ZR);

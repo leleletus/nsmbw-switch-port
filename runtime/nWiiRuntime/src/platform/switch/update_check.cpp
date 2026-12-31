@@ -28,7 +28,10 @@ static bool online() {
 }
 
 bool newer_release(const char *skip_file, std::string &latest) {
-  if (!online()) return false;
+  if (!online()) {
+    std::printf("[NX] update check: no internet\n");
+    return false;
+  }
   const bool sockets = R_SUCCEEDED(socketInitializeDefault());  // fails when the nxlink log already has them open
   curl_global_init(CURL_GLOBAL_DEFAULT);
   lnx_updater_cfg cfg = {};

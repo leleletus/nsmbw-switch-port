@@ -139,7 +139,12 @@ contador de fps ni escribe registros**: el juego arranca en modo silencioso y so
 
 Las ayudas de diagnóstico son opcionales y solo se activan si el usuario las pide:
 
-- Datos en pantalla: `fps_overlay = true` en la sección `[switch]` de `config.toml`. Muestra fps, tiempo medio y peor de fotograma,
+- Archivos del juego: al empezar, el `.nro` comprueba por nombre y tamaño que estén todos los del disco y, si falta alguno, dice
+  cuál. Si cambiaste archivos a propósito, `check_files = false` en la sección `[switch]` de `config.toml` lo quita.
+- Aviso de versión nueva: con internet, el juego pregunta a GitHub al empezar (unos 4 segundos como mucho) y solo se detiene si
+  hay una más nueva. `check_updates = false` lo quita.
+- Panel de rendimiento: oculto al jugar. **Mantén − y + a la vez 1,5 segundos** para verlo u ocultarlo (con un Joy-Con suelto no se
+  puede: solo tiene uno de los dos). Con `fps_overlay = true` en `[switch]` ya sale al empezar. Muestra fps, tiempo medio y peor de fotograma,
   resolución, relojes de CPU y GPU, carga de cada núcleo disponible y RAM. Sin coste medible en Switch 1.
 - Registro detallado y perfilador: un fichero `debug.toml` junto al `.nro` (ver `tools/switchctl/debug.toml.maestro`,
   que es el que se usó para medir). Cuesta rendimiento; **bórralo para jugar**.

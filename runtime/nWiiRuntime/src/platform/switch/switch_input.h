@@ -13,6 +13,7 @@
 //     R3             -> HOME (the Switch HOME button belongs to the system;
 //                       L3 + R3 held = controller applet, see below)
 //     D-pad / L stick -> D-pad                R stick X    -> tilt
+//     - and + held 1.5 s -> show or hide the performance overlay
 //   Single Joy-Con held sideways (horizontal hold, one per player):
 //     stick -> D-pad; the two lower/right face buttons -> 2, the two
 //     upper/left ones -> 1; SR -> shake, SL -> A; + or - -> +; stick click
