@@ -982,7 +982,7 @@ def etapa_compilar(o):
     orden = pgo or a.orden
     clave = sha256_texto("|".join([VERSION_HERRAMIENTA, o.info("vista")["clave"], uam["clave"], str(pgo), str(orden),
                                    str(a.sin_comprobar_dol),
-                                   huella_arbol(COMPILACION), version_gcc(dkp), str(dkp), o.info("juego")["main_dol_sha256"]]))
+                                   huella_arbol(COMPILACION), sha256_archivo(AQUI.parent.parent / "VERSION"), version_gcc(dkp), str(dkp), o.info("juego")["main_dol_sha256"]]))
     sal = o.t / "salida"
     d = o.hecha("compilar", clave)
     if d and (sal / "NSMBWnx.nro").exists():

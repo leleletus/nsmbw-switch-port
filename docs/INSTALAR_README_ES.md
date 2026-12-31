@@ -78,7 +78,7 @@ Se crean solos al jugar: `nsmbw/nand/` (partidas), `nsmbw/shadercache.bin` (cach
 ## 4. Abrirlo: usa "title takeover" (memoria)
 
 Abre el Homebrew Menu **manteniendo pulsado R mientras abres cualquier juego
-instalado** (no desde el Álbum) y elige **NSMBW Recomp**.
+instalado** (no desde el Álbum) y elige **NSMBWnx**.
 
 ¿Por qué? Memoria:
 

@@ -76,7 +76,7 @@ Created automatically while playing: `nsmbw/nand/` (save files), `nsmbw/shaderca
 ## 4. Opening it: use "title takeover" (memory)
 
 Open the Homebrew Menu **by holding R while you open any installed
-game** (not from the Album) and choose **NSMBW Recomp**.
+game** (not from the Album) and choose **NSMBWnx**.
 
 Why? Memory:
 

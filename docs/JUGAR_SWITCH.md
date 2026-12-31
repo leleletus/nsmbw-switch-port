@@ -48,7 +48,7 @@ Después copia `SMNE01/sys` y `SMNE01/files` dentro de `data/`.
 ## 2. Abrirlo (importante: memoria)
 
 **Mantén pulsado R mientras abres cualquier juego instalado.** Se abre el Homebrew Menu con toda la memoria (~3,2 GB).
-Ahí elige **NSMBW Recomp**.
+Ahí elige **NSMBWnx**.
 Desde el Álbum (modo applet) solo hay ~400 MB y no alcanza. El NRO avisa si es el caso.
 
 Al arrancar hay unos segundos de pantalla negra mientras se preparan los gráficos de `cache/shadercache.bin`

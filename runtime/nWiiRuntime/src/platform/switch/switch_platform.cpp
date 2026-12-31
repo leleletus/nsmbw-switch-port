@@ -28,6 +28,9 @@ extern "C" char *fake_heap_start;  // libnx: start of the newlib heap (Switch 1)
 #include <string>
 #include <vector>
 
+#define LNX_UI_IMPLEMENTATION
+#include "kit/lnx_ui.h"
+
 // R8 memory report of the host caches (hle/gx.cpp).
 size_t GX_MemReport(char *out, size_t n);
 
@@ -553,52 +556,72 @@ void make_dirs_for(const std::string &file_prefix) {
 }
 
 // ---------------------------------------------------------------- messages
-// Text screen (libnx console) shown before SDL owns the display. Returns true
-// to continue (A) and false to quit (+, or the system asked us to exit).
-bool message_screen(const std::string &text, bool allow_continue) {
+// Shown before SDL owns the display, with the screens shared by the ports (kit/lnx_ui.h). Returns true to continue (A) and
+// false to quit (+, or the system asked us to exit). `qr`: address drawn as a code next to the text, or null.
+bool message_screen(const char *title, const std::string &text, bool allow_continue, const char *qr = nullptr) {
   svcOutputDebugString(text.c_str(), text.size());
-  const devoptab_t *saved_out = devoptab_list[STD_OUT];
-  consoleInit(nullptr);
   padConfigureInput(1, HidNpadStyleSet_NpadStandard);
   PadState pad;
   padInitializeDefault(&pad);
-
-  std::printf("\n  NSMBW Recomp\n  ------------\n\n%s\n\n", text.c_str());
-  if (allow_continue)
-    std::printf("  A: %s\n", tr("continue anyway", "continuar de todos modos"));
-  std::printf("  +: %s\n", tr("exit", "salir"));
-  std::fflush(stdout);
-
+  std::vector<uint32_t> canvas(LNX_SCREEN_W * LNX_SCREEN_H);
+  const bool pl = R_SUCCEEDED(plInitialize(PlServiceType_User));
+  PlFontData font;
+  Framebuffer fb;
   bool cont = false;
-  while (appletMainLoop()) {
-    padUpdate(&pad);
-    const u64 down = padGetButtonsDown(&pad);
-    if (down & HidNpadButton_Plus) break;
-    if (allow_continue && (down & HidNpadButton_A)) {
-      cont = true;
-      break;
+  if (pl && R_SUCCEEDED(plGetSharedFontByType(&font, PlSharedFontType_Standard)) && lnx_ui_font(font.address) == 0 &&
+      R_SUCCEEDED(framebufferCreate(&fb, nwindowGetDefault(), LNX_SCREEN_W, LNX_SCREEN_H, PIXEL_FORMAT_RGBA_8888, 2))) {
+    framebufferMakeLinear(&fb);
+    const lnx_theme theme = lnx_theme_nsmbw();
+    lnx_ui_target(canvas.data(), LNX_SCREEN_W);
+    lnx_ui_frame(&theme, title, "NSMBWnx");
+    const int width = qr ? 740 : 1160;
+    lnx_ui_round(60, 124, width, 470, 14, theme.card_bg);
+    lnx_ui_text(92, 152, width - 64, 24, theme.text_body, text.c_str(), 12, 1);
+    if (qr) {
+      lnx_ui_round(824, 124, 396, 470, 14, theme.card_bg);
+      lnx_ui_qr(872, 148, 300, qr);
+      lnx_ui_text(844, 472, 356, 19, theme.text_body,
+                  tr("PC tool and instructions. Scan it with your phone.",
+                     "Herramienta para PC e instrucciones. Escanéalo con el móvil."), 4, 1);
     }
-    consoleUpdate(nullptr);
+    lnx_ui_buttons(&theme, allow_continue ? tr("[A] Continue anyway [+] Exit", "[A] Continuar de todos modos [+] Salir")
+                                          : tr("[+] Exit", "[+] Salir"));
+    while (appletMainLoop()) {
+      padUpdate(&pad);
+      const u64 down = padGetButtonsDown(&pad);
+      if (down & HidNpadButton_Plus) break;
+      if (allow_continue && (down & HidNpadButton_A)) {
+        cont = true;
+        break;
+      }
+      u32 stride = 0;
+      u8 *out = (u8 *)framebufferBegin(&fb, &stride);
+      for (int y = 0; y < LNX_SCREEN_H; ++y)
+        std::memcpy(out + (size_t)y * stride, &canvas[(size_t)y * LNX_SCREEN_W], LNX_SCREEN_W * 4);
+      framebufferEnd(&fb);
+    }
+    framebufferClose(&fb);
   }
-  consoleExit(nullptr);
-  devoptab_list[STD_OUT] = saved_out;
+  if (pl) plExit();
   return cont;
 }
+
+constexpr const char *kToolUrl = "https://github.com/leleletus/nsmbw-switch-port";
 
 bool check_game_files() {
   const std::string dol = g_game_dir + "/sys/main.dol";
   if (!file_exists(dol.c_str()) ||
       !file_exists((g_game_dir + "/files").c_str())) {
     message_screen(
-        std::string(tr("  Game files not found.\n"
-                       "  Copy the sys/ and files/ folders of your own\n"
-                       "  New Super Mario Bros. Wii disc (USA, SMNE01) to:\n",
-                       "  No se encontraron los archivos del juego.\n"
-                       "  Copia las carpetas sys/ y files/ de tu disco\n"
-                       "  New Super Mario Bros. Wii (USA, SMNE01) a:\n")) +
-            "      " + g_game_dir + "/sys\n"
-            "      " + g_game_dir + "/files",
-        false);
+        tr("Game files needed", "Faltan los archivos del juego"),
+        std::string(tr("The files of your own New Super Mario Bros. Wii disc (USA, SMNE01) are not on the SD card.\n\n"
+                       "The PC tool prepares them from your copy. Copy the folder it makes to the root of the SD card; "
+                       "the files must end up in:\n\n",
+                       "Los archivos de tu disco de New Super Mario Bros. Wii (EE. UU., SMNE01) no están en la SD.\n\n"
+                       "La herramienta para PC los prepara desde tu copia. Copia la carpeta que crea a la raíz de la SD; "
+                       "los archivos deben quedar en:\n\n")) +
+            g_game_dir + "/sys\n" + g_game_dir + "/files",
+        false, kToolUrl);
     return false;
   }
 #ifdef NWII_NX_EXPECTED_DOL_SHA256
@@ -623,13 +646,12 @@ bool check_game_files() {
       std::cerr << "[NX] main.dol sha256 " << hex << " != expected "
                 << NWII_NX_EXPECTED_DOL_SHA256 << std::endl;
       return message_screen(
-          tr("  Your main.dol is not the one of NSMBW USA (SMNE01,\n"
-             "  revision 1) this port was built from: the game would\n"
-             "  crash. Check that it is the American disc (SMNE01).",
-             "  Tu main.dol no es el de NSMBW USA (SMNE01, revision 1)\n"
-             "  con el que se genero este port: el juego fallaria.\n"
-             "  Revisa que sea el disco americano (SMNE01)."),
-          true);
+          tr("Another version of the game", "Otra versión del juego"),
+          tr("Your main.dol is not the one of the USA disc (SMNE01, revision 1) this port was built from, so the game would "
+             "crash.\n\nPrepare the files again from the American disc.",
+             "Tu main.dol no es el del disco de EE. UU. (SMNE01, revisión 1) con el que se construyó este port, así que el "
+             "juego fallaría.\n\nPrepara otra vez los archivos con el disco americano."),
+          true, kToolUrl);
     }
   }
 #endif
@@ -697,16 +719,12 @@ bool check_memory() {
   char text[512];
   std::snprintf(
       text, sizeof text,
-      tr("  Applet mode (opened from the Album): only %llu MB of\n"
-         "  memory, and the game needs about %llu MB. Launch it by\n"
-         "  holding R while starting any game (\"title takeover\")\n"
-         "  to get the full memory.",
-         "  Modo applet (abierto desde el Album): solo hay %llu MB de\n"
-         "  memoria y el juego necesita unos %llu MB. Abrelo manteniendo\n"
-         "  R al iniciar cualquier juego (\"title takeover\") para tener\n"
-         "  toda la memoria."),
+      tr("The homebrew menu was opened from the Album: only %llu MB of memory are available and the game needs about "
+         "%llu MB.\n\nOpen it by holding R while you start any installed game.",
+         "El menú homebrew se abrió desde el Álbum: solo hay %llu MB de memoria y el juego necesita unos %llu MB.\n\n"
+         "Ábrelo manteniendo R al iniciar cualquier juego instalado."),
       (unsigned long long)(total >> 20), (unsigned long long)(kMinMemory >> 20));
-  return message_screen(text, true);
+  return message_screen(tr("Not enough memory", "Falta memoria"), text, true);
 }
 
 void setup_logging() {
@@ -1237,13 +1255,11 @@ void shutdown() {
 
 void graphics_failed() {
   shutdown();
-  message_screen(std::string(tr("  The graphics driver could not start.\n"
-                                "  Close the program, restart the console and try again.\n"
-                                "  If it keeps happening, send the files of this folder:\n",
-                                "  No se pudo iniciar el controlador de graficos.\n"
-                                "  Cierra el programa, reinicia la consola y prueba otra vez.\n"
-                                "  Si sigue pasando, envia los archivos de esta carpeta:\n")) +
-                     "    " + g_root + "/logs", false);
+  message_screen(tr("The graphics could not start", "No se pudieron iniciar los gráficos"),
+                 std::string(tr("Close the program, restart the console and try again.\n\nIf it keeps happening, send the "
+                                "files of this folder:\n",
+                                "Cierra el programa, reinicia la consola y prueba otra vez.\n\nSi sigue pasando, envía los "
+                                "archivos de esta carpeta:\n")) + g_root + "/logs", false);
 }
 
 }  // namespace nwii::runtime::nx

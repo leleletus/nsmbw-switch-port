@@ -46,7 +46,7 @@ wit extract --psel DATA "TU_JUEGO.wbfs" SMNE01
 ## 2. Opening it (important: memory)
 
 **Hold R while you open any installed game.** The Homebrew Menu opens with all the memory (~3.2 GB).
-There choose **NSMBW Recomp**.
+There choose **NSMBWnx**.
 From the Album (applet mode) there are only ~400 MB and it is not enough. The NRO warns you if that is the case.
 
 At startup there are a few seconds of black screen while the graphics in `cache/shadercache.bin` are prepared

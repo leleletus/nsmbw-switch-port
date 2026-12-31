@@ -64,6 +64,7 @@ Full timeline: [`docs/HISTORIA.md`](docs/HISTORIA.md). Complete log and measurem
 | `r9/<frente>/` | One directory per work front: its `LEEME.md`, patches (`*.patch`, `parches/`) and scripts (`tools/`). |
 | `r9/tools_comunes/` | Shared tools (run summary line, verification on the test machine, cleanup plan). |
 | `scripts/` | Scripts of the development PC (memory limits, watchdog, build/PGO chains, remote control). |
+| `setup_app/` | [NSMBWnx Setup](setup_app/README.md): checks the installation on the console, shows a QR code of the PC tool and warns of new versions. |
 | `tools/switchctl/` | Control of the Switch over the network (Wi-Fi): measurement bench, run queue, image verification, `debug.toml.maestro`. |
 | `docs/` | Guides: building for PC and Switch, playing, debugging, design (deko3d, fastmem), Switch CPU/GPU, `HISTORIA.md`. |
 | `status/ESTADO.md` | Status log, newest first (≈ 370 lines). |

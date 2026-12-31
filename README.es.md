@@ -55,6 +55,7 @@ Cronología completa: [`docs/HISTORIA.md`](docs/HISTORIA.md). Bitácora íntegra
 | `r9/<frente>/` | Un directorio por frente de trabajo: su `LEEME.md`, parches (`*.patch`, `parches/`) y guiones (`tools/`). |
 | `r9/tools_comunes/` | Herramientas compartidas (línea de resumen de corridas, verificación en la máquina de pruebas, plan de limpieza). |
 | `scripts/` | Guiones del PC de desarrollo (límites de memoria, vigilante, cadenas de compilación/PGO, control remoto). |
+| `setup_app/` | [NSMBWnx Setup](setup_app/README.md) (en inglés): comprueba la instalación en la consola, muestra un QR de la herramienta de PC y avisa de versiones nuevas. |
 | `tools/switchctl/` | Control de la Switch por red (Wi-Fi): banco de medida, cola de corridas, verificación de imagen, `debug.toml.maestro`. |
 | `docs/` | Guías: compilar para PC y Switch, jugar, depurar, diseño (deko3d, fastmem), CPU/GPU de la Switch, `HISTORIA.md`. |
 | `status/ESTADO.md` | Bitácora de estado, la más reciente primero (≈ 370 líneas). |

@@ -8,9 +8,9 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 set(NSMBW_EXPORT_DIR "" CACHE PATH "carpeta export/ (código generado)")
 set(NWII_RUNTIME_DIR "" CACHE PATH "carpeta nWiiRuntime/")
-set(NSMBW_NACP_NAME "NSMBW Recomp" CACHE STRING "")
-set(NSMBW_NACP_AUTHOR "nsmbw-port" CACHE STRING "")
-set(NSMBW_NACP_VERSION "0.2" CACHE STRING "")
+# La versión sale siempre del archivo VERSION del repositorio: NSMBWnx Setup la compara con la publicada.
+set(NSMBWNX_NAME "NSMBWnx" CACHE STRING "")
+set(NSMBWNX_AUTHOR "leleletus" CACHE STRING "")
 
 # nwiiruntime + glad + SDL2-static/tomlplusplus para libnx.
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../runtime runtime)
@@ -29,5 +29,7 @@ target_link_libraries(nsmbw PRIVATE nwiiruntime)
 # El código generado usa _setjmp/_longjmp de glibc; en newlib son equivalentes.
 target_compile_definitions(nsmbw PRIVATE _setjmp=setjmp _longjmp=longjmp)
 
-nx_generate_nacp(nsmbw.nacp NAME "${NSMBW_NACP_NAME}" AUTHOR "${NSMBW_NACP_AUTHOR}" VERSION "${NSMBW_NACP_VERSION}")
+file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/../../../../VERSION NSMBWNX_VERSION LIMIT_COUNT 1)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../../../../VERSION)
+nx_generate_nacp(nsmbw.nacp NAME "${NSMBWNX_NAME}" AUTHOR "${NSMBWNX_AUTHOR}" VERSION "${NSMBWNX_VERSION}")
 nx_create_nro(nsmbw NACP nsmbw.nacp)

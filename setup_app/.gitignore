@@ -1,0 +1,6 @@
+build_pc/
+*.elf
+*.nacp
+*.nro
+!icon.jpg
+!icon.png

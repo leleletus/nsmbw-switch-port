@@ -1,0 +1,15 @@
+{
+  "packages": [
+    {
+      "name": "nsmbwnx-setup",
+      "title": "NSMBWnx Setup",
+      "author": "leleletus",
+      "description": "Checks an NSMBWnx installation, helps to prepare it on a PC and warns of new versions. The port itself is built by each person from their own copy of the game and is not included.",
+      "icon": "https://raw.githubusercontent.com/leleletus/nsmbw-switch-port/main/setup_app/icon.png",
+      "url": "https://github.com/leleletus/nsmbw-switch-port",
+      "category": "uti",
+      "release": "latest",
+      "asset": "NSMBWnx-Setup-Switch2.nro"
+    }
+  ]
+}
