@@ -71,6 +71,9 @@ Thread g_exit_guard;
 // m6t: once the exit was requested the game must leave quickly (the console
 // shows "closing..."): whatever happens, unlock the exit after 3 s so the
 // system can terminate us, and end the process ourselves 3 s later.
+// Its priority is above every thread of the game (0x2B..0x3B): with 0x2C it never ran on hardware when one of them was
+// still spinning on the same core, and the console killed the game after its 15 s limit, with an error.
+constexpr int kGuardPrio = 0x20;
 void exit_guard_main(void *) {
   svcSleepThread(3'000'000'000LL);
   appletUnlockExit();
@@ -107,7 +110,7 @@ void on_applet(AppletHookType type, void *) {
     g_exiting = true;
     if (g_active) set_override(false, "salida pedida");
     if (g_exit_locked &&
-        (R_FAILED(threadCreate(&g_exit_guard, exit_guard_main, nullptr, nullptr, 16 * 1024, 0x2C, -2)) ||
+        (R_FAILED(threadCreate(&g_exit_guard, exit_guard_main, nullptr, nullptr, 16 * 1024, kGuardPrio, -2)) ||
          R_FAILED(threadStart(&g_exit_guard))))
       unlock_exit();  // no guard: let the system close us right away
   }
@@ -213,6 +216,14 @@ void sysclk_stop() {
   serviceClose(&g_srv);
   c38_sink_flush();
   unlock_exit();
+}
+
+// Last step of main(). When the console asked us to close, going back to hbloader would open hbmenu in a program that has to
+// end, so end the process here: everything is already saved and closed.
+void end_if_exit_requested() {
+  if (!g_exiting) return;
+  unlock_exit();
+  svcExitProcess();
 }
 
 }  // namespace nwii::runtime::nx

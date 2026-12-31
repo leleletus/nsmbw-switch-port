@@ -32,6 +32,7 @@ private:
         uint64_t offset;
         uint64_t size;
         std::string host_path;
+        bool button_font = false;  // the font with the pictures of the buttons
     };
 
     size_t read_now(uint64_t offset, uint32_t len, uint8_t* dst);

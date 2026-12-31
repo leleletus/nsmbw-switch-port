@@ -1,6 +1,7 @@
 #include "runtime/nwii_env.h"
 #include <cstdlib>
 #include "runtime/virtual_disc.h"
+#include "button_icons.h"
 #include <algorithm>
 #include <chrono>
 #include <cstring>
@@ -38,6 +39,35 @@ void VirtualDisc::add_region(uint64_t offset, uint64_t size,
     if (size == 0)
         return;
     m_regions.push_back({offset, size, path});
+}
+
+// The texts of the game show the buttons of the Wii Remote (2, 1, A, B) with a font of pictures. On the console those four are
+// changed, as the file is read, for the buttons that do the same there. The file itself is not touched, and one that is not
+// exactly the expected font is served as it is. NWII_WII_BUTTONS=1 keeps the original pictures.
+constexpr uint32_t kFontSize = 262568, kFontPixels = 96, kFontSheet = 256, kFontCell = 33;
+
+[[maybe_unused]] static bool is_button_font(const fs::path& p, uint32_t len) {
+    if (len != kFontSize || p.filename() != "mj2d00_PictureFont_32_RGBA8.brfnt" || NWII_ENV("NWII_WII_BUTTONS"))
+        return false;
+    uint8_t h[kFontPixels] = {};
+    std::ifstream f(p, std::ios::binary);
+    if (!f.read(reinterpret_cast<char*>(h), sizeof(h)) || std::memcmp(h, "RFNT", 4) != 0 || std::memcmp(h + 48, "TGLP", 4) != 0)
+        return false;
+    // cells of 32x32, sheets of 128 KB in RGB5A3, 7 cells a row, 256x256, pixels at 96
+    static const uint8_t want[] = {0, 2, 0, 0, 0, 2, 0, 5, 0, 7, 0, 7, 1, 0, 1, 0, 0, 0, 0, kFontPixels};
+    return h[56] == 32 && h[57] == 32 && std::memcmp(h + 60, want, sizeof(want)) == 0;
+}
+
+// dst holds the bytes [from, from + len) of the font
+static void draw_button_icons(uint64_t from, uint64_t len, uint8_t* dst) {
+    for (const ButtonIcon& icon : kButtonIcons)
+        for (uint32_t i = 0; i < 32 * 32; ++i) {
+            const uint32_t x = icon.glyph % 7 * kFontCell + 1 + i % 32, y = icon.glyph / 7 * kFontCell + 1 + i / 32;
+            const uint32_t texel = (y / 4 * (kFontSheet / 4) + x / 4) * 16 + y % 4 * 4 + x % 4;  // 4x4 blocks
+            const uint64_t at = kFontPixels + texel * 2;
+            if (at >= from && at < from + len) dst[at - from] = (uint8_t)(icon.px[i] >> 8);
+            if (at + 1 >= from && at + 1 < from + len) dst[at + 1 - from] = (uint8_t)icon.px[i];
+        }
 }
 
 bool VirtualDisc::init(const std::string& game_dir) {
@@ -141,6 +171,9 @@ void VirtualDisc::parse_fst() {
             fs::path host = dirs.back().second / name;
             if (fs::exists(host)) {
                 add_region(off, len, host.string());
+#ifdef __SWITCH__
+                if (len) m_regions.back().button_font = is_button_font(host, len);
+#endif
             } else {
                 std::cout << "[VDisc] Missing file: " << host << std::endl;
             }
@@ -211,6 +244,8 @@ size_t VirtualDisc::read_now(uint64_t offset, uint32_t len, uint8_t* dst) {
                           << " expected " << (hi - lo) << " but got " << bytes_read << "\n";
             }
         }
+        if (r.button_font)
+            draw_button_icons(lo - r.offset, bytes_read, dst + (lo - offset));
         covered += bytes_read;
     }
 

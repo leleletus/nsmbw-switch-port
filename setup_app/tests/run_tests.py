@@ -125,7 +125,7 @@ run("own path unknown: no offer", "w,m50,A", LAUNCH, self_nro="")
 # without L held: straight into the game unless there is something to say.
 A = dict(panel=False)
 run("auto: offline, complete", "a", LAUNCH, api_url="-offline", **A)
-run("auto: online, up to date", "a", LAUNCH, tag="v" + HAVE, **A)
+run("auto: online, up to date", "a", LAUNCH, tag="v" + HAVE, **A, version=HAVE)
 run("auto: GitHub answers 403", "a", LAUNCH, api=403, **A)
 run("auto: GitHub never answers", "a", LAUNCH, hang=1, **A)
 run("auto: no route to GitHub", "a", LAUNCH, api_url="http://127.0.0.1:1", **A)
@@ -155,8 +155,8 @@ old = tmp / "old"; old.mkdir(); (old / "NSMBWnx.nro").symlink_to(nro); (old / "d
 run("auto: game under its old name", "a", LAUNCH, port=old, tag="v1.0.0", starts=old / "NSMBWnx.nro", **A)
 onlyapp = tmp / "onlyapp"; onlyapp.mkdir(); (onlyapp / "NSMBWnx.nro").write_bytes(b"this app"); (onlyapp / "data").symlink_to(game)
 run("auto: only this app: the game is missing", "a,A,sno_game_es,+", EXIT, port=onlyapp, tag="v1.0.0", lang="es", **A)
-run("L held: stays in the panel", "a,+", EXIT, tag="v" + HAVE)
-run("L seen late, while it checks: stays in the panel", "m5,L,a,+", EXIT, tag="v" + HAVE, **A)
+run("L held: stays in the panel", "a,+", EXIT, tag="v" + HAVE, version=HAVE)
+run("L seen late, while it checks: stays in the panel", "m5,L,a,+", EXIT, tag="v" + HAVE, **A, version=HAVE)
 
 if pics:
     pics.mkdir(parents=True, exist_ok=True)

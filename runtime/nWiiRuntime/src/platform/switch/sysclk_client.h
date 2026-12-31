@@ -14,5 +14,7 @@ void sysclk_start();
 // HOME -> close kills the process without running shutdown()/atexit.
 // Removes the override (idempotent; also registered with atexit).
 void sysclk_stop();
+// Ends the process if the console asked us to close (HOME -> close); otherwise it does nothing. Last step of main().
+void end_if_exit_requested();
 
 }  // namespace nwii::runtime::nx

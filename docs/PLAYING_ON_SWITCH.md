@@ -70,6 +70,10 @@ each effect appears.
 | Shake (spin, lift objects) | R or ZR, or shake the controller | SR, or shake |
 | Tilt | Right stick or turn the controller like a steering wheel | Turn the Joy-Con |
 
+Since 1.0.8 the texts of the game show the button of the Switch: **A** where the Wii said 2, **Y** where it said 1, **L** instead of A
+and **ZL** instead of B. The controls have not changed: B and X still do the same as A and Y. They are the buttons of a Pro Controller,
+handheld mode or a pair of Joy-Con; with a single one, see the table. Pictures of the whole Wii Remote are still the original ones.
+
 Each controller has its own HD rumble.
 
 ## 4. Multiplayer (2 to 4)

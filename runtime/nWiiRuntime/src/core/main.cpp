@@ -3,6 +3,9 @@
 #include <malloc.h>
 #include <unistd.h>
 #endif
+#if defined(__SWITCH__) && !defined(__SWITCH2__)
+#include "../platform/switch/sysclk_client.h"
+#endif
 #include "input/input_manager.h"
 #include "input/sources/gamepad_source.h"
 #include "input/sources/mouse_keyboard_source.h"
@@ -1481,5 +1484,8 @@ int main(int argc, char **argv) {
 #endif
 
   nwii::runtime::shutdown();
+#if defined(__SWITCH__) && !defined(__SWITCH2__)
+  nwii::runtime::nx::end_if_exit_requested();  // HOME -> close
+#endif
   return 0;
 }
