@@ -7946,6 +7946,7 @@ std::string CaptureSave(int kind, unsigned fbo, int x0, int y0, int x1, int y1) 
 #ifdef __SWITCH__
 #include "../../platform/switch/switch_platform.h"
 #endif
+namespace nwii::runtime { extern std::atomic<bool> g_demo_panel; }  // force_demo.cpp: title scenes in a fixed order
 namespace nwii::runtime::gx {
 lnx_hud g_perf_hud{};  // also used where the buttons are read
 
@@ -7958,7 +7959,9 @@ void DrawPerfOverlay() {
   const uint64_t now = (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(
                            std::chrono::steady_clock::now().time_since_epoch()).count();
   lnx_hud_frame(&g_perf_hud, now);
-  if (!lnx_hud_visible(&g_perf_hud)) return;
+  const bool visible = lnx_hud_visible(&g_perf_hud);
+  g_demo_panel.store(visible, std::memory_order_relaxed);
+  if (!visible) return;
 
   SDL_Window *win = GX_HostWindow();
   if (!win) return;

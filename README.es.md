@@ -145,6 +145,9 @@ Las ayudas de diagnóstico son opcionales y solo se activan si el usuario las pi
 - Panel de rendimiento: oculto al jugar. **Mantén − y + a la vez 1,5 segundos** para verlo u ocultarlo (con un Joy-Con suelto no se
   puede: solo tiene uno de los dos). Con `fps_overlay = true` en `[switch]` ya sale al empezar. Muestra fps, tiempo medio y peor de fotograma,
   resolución, relojes de CPU y GPU, carga de cada núcleo disponible y RAM. Sin coste medible en Switch 1.
+  **Con el panel a la vista, la pantalla de título pasa siempre las mismas escenas y en el mismo orden**, para poder comparar pruebas:
+  2-1 (desierto), 1-4 (bajo el agua), 7-6 (cielo), 3-5 (nubes) y la película del castillo. No toques nada en el título: cada escena
+  empieza a los 15 segundos más o menos. La lista vuelve a 2-1 cada vez que se muestra el panel; con el panel oculto, van al azar.
 - Registro detallado y perfilador: un fichero `debug.toml` junto al `.nro` (ver `tools/switchctl/debug.toml.maestro`,
   que es el que se usó para medir). Cuesta rendimiento; **bórralo para jugar**.
 

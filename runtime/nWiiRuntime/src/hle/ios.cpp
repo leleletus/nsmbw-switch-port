@@ -2,6 +2,7 @@
 // r34s2: compilacion con ThreadSanitizer (tools/build_s2.sh TSAN=1). La entrega de interrupciones hace
 // longjmp a un setjmp del codigo generado (sin instrumentar), que el interceptor de TSan no conoce: se
 // llama al longjmp de libc y las funciones del camino no se instrumentan (pila sombra equilibrada).
+#include <atomic>
 #include <csetjmp>
 #if defined(__SANITIZE_THREAD__)
 #include <dlfcn.h>
@@ -948,6 +949,7 @@ void v_deliver_held(CPUContext &c, int why) {
 static bool g_vi_registered = false;
 // r21s: core/force_demo.cpp (aquí ya estamos dentro de nwii::runtime)
 extern bool g_force_demo_on;
+extern std::atomic<bool> g_demo_panel;  // panel de rendimiento a la vista
 void force_demo_init();
 void force_demo_tick(CPUContext &c);
 static bool g_hb_due = false;  // R9 guestloop: ppc_full prints the [Heartbeat] block
@@ -1220,7 +1222,7 @@ NWII_NO_TSAN static __attribute__((noinline)) bool ppc_full(CPUContext &ctx) {
           if (vi_period == 0) vi_period = 500000;
           nwii::runtime::EventScheduler::get().schedule_recurring(
               vi_period, [](CPUContext& c, uint64_t) {
-                  if (__builtin_expect(nwii::runtime::g_force_demo_on, 0)) nwii::runtime::force_demo_tick(c);
+                  if (__builtin_expect(nwii::runtime::g_force_demo_on || nwii::runtime::g_demo_panel.load(std::memory_order_relaxed), 0)) nwii::runtime::force_demo_tick(c);
 
                   
                   

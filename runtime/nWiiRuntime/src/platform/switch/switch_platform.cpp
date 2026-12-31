@@ -100,7 +100,8 @@ constexpr const char *kDefaultTomlEn =
     "[switch]\n"
     "motion = true             # tilt/shake by moving the controller (false = buttons only)\n"
     "tilt_invert = false       # true = reversed tilt\n"
-    "fps_overlay = false       # true = start with the performance panel on screen (hold - and + for 1.5 s to show or hide it)\n"
+    "fps_overlay = false       # true = start with the performance panel on screen (hold - and + for 1.5 s to show or hide it).\n"
+    "                          # While it is shown, the title screen always plays the same test scenes in the same order\n"
 #ifdef __SWITCH2__
     "cpu_boost = \"auto\"        # faster CPU clock (1523 MHz) only when needed: it halves the GPU clock (true = always, false = never)\n"
 #else
@@ -155,7 +156,8 @@ constexpr const char *kDefaultTomlEs =
     "[switch]\n"
     "motion = true             # inclinar/sacudir girando el mando (false = solo botones)\n"
     "tilt_invert = false       # true = inclinación al revés\n"
-    "fps_overlay = false       # true = empezar con el panel de rendimiento en pantalla (mantén - y + 1,5 s para verlo u ocultarlo)\n"
+    "fps_overlay = false       # true = empezar con el panel de rendimiento en pantalla (mantén - y + 1,5 s para verlo u ocultarlo).\n"
+    "                          # Con el panel a la vista, la pantalla de título pasa siempre las mismas escenas de prueba en el mismo orden\n"
 #ifdef __SWITCH2__
     "cpu_boost = true          # CPU más rápida mientras juegas (1100 -> 1523 MHz)\n"
 #else

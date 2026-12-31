@@ -1,6 +1,10 @@
 // force_demo.cpp (r21s, frente S): escenas repetibles para medir.
 //
-// Solo depuración, apagado por defecto (sin variables no hace nada: ios.cpp solo mira un bool).
+// Apagado por defecto (ios.cpp solo mira dos bool). Se enciende de dos formas:
+//   - Con el panel de rendimiento en pantalla (− y + 1,5 s, o fps_overlay = true): la pantalla de título pasa siempre
+//     las escenas de kPanelList, en ese orden y desde la primera cada vez que se muestra el panel. Al ocultarlo, el
+//     juego recupera su orden al azar. Sirve para comparar pruebas: mismas escenas, mismo orden.
+//   - Con variables (debug.toml o entorno), solo para desarrollo; mandan sobre la lista del panel:
 //   NWII_FORCE_DEMO        = lista ordenada de demos del título, separadas por comas: nombre corto,
 //                            índice (0-14), mundo-nivel ("2-1") o "castillo" (la cinemática del
 //                            título). Una sola = siempre esa. Al acabar la lista vuelve a empezar.
@@ -30,13 +34,15 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <strings.h>
 #include <string>
 #include <vector>
 
 namespace nwii::runtime {
 
-bool g_force_demo_on = false;
+bool g_force_demo_on = false;             // solo lo toca el hilo de la CPU
+std::atomic<bool> g_demo_panel{false};    // panel de rendimiento a la vista (lo pone DrawPerfOverlay en cada fotograma)
 extern std::atomic<int> g_tprof_scene;  // r31t tprof.cpp
 
 namespace {
@@ -74,7 +80,13 @@ const Demo kDemos[16] = {
     {"castillo", 0, 0, "MOVIE"},           // cinemática del título (castillo de Peach, la tarta)
 };
 
+// Escenas con el panel a la vista: las de todas las medidas desde r21s (desierto4j, agua_pinguino, cielo_paratroopas,
+// nubes_plataformas y castillo). Si se cambia, los fps dejan de ser comparables con los anteriores.
+constexpr int kPanelList[] = {2, 0, 13, 5, kMovie};
+
 std::vector<int> g_list;  // lista expandida (REPEAT)
+bool g_panel_force = false;          // la lista de ahora es la del panel
+uint8_t g_table_orig[15];            // orden al azar del juego, para devolverlo al ocultar el panel
 size_t g_pos = 0;
 bool g_force = false, g_loop = false;
 int g_log = 0;
@@ -117,6 +129,7 @@ int parse_one(std::string t) {
 }  // namespace
 
 void force_demo_init() {
+  secs();  // el reloj de las líneas [DEMO] empieza con el juego, también si la lista la enciende luego el panel
   const char *fd = std::getenv("NWII_FORCE_DEMO");
   const char *lg = std::getenv("NWII_DEMO_LOG");
   g_log = lg ? std::atoi(lg) : 0;
@@ -156,7 +169,6 @@ void force_demo_init() {
   if ((g_force || g_lvl_w >= 0) && g_log == 0) g_log = 1;
   g_force_demo_on = g_force || g_log > 0 || g_lvl_w >= 0;
   if (!g_force_demo_on) return;
-  secs();
   std::string l;
   for (int v : g_list) { if (!l.empty()) l += ","; l += name_of(v); }
   if (g_lvl_w >= 0)
@@ -167,9 +179,31 @@ void force_demo_init() {
               g_loop ? "sí" : "no");
 }
 
+// El panel se acaba de mostrar u ocultar: poner o quitar la lista fija (no si ya hay una de NWII_FORCE_DEMO).
+static void panel_changed(MMU &m, bool shown) {
+  if (shown) {
+    if (g_force) return;
+    g_list.assign(std::begin(kPanelList), std::end(kPanelList));
+    g_pos = 0;
+    g_force = g_panel_force = g_force_demo_on = true;
+    std::printf("[DEMO] panel a la vista: escenas en orden fijo\n");
+    return;
+  }
+  if (!g_panel_force) return;
+  if (g_table_ready)
+    for (int i = 0; i < 15; ++i) m.write8(kTable + i, g_table_orig[i]);
+  g_list.clear();
+  g_force = g_panel_force = false;
+  g_force_demo_on = g_log > 0 || g_lvl_w >= 0;
+  if (!g_force_demo_on) { g_active = -1; g_tprof_scene.store(-1, std::memory_order_relaxed); }
+  std::printf("[DEMO] panel oculto: orden al azar del juego\n");
+}
+
 void force_demo_tick(CPUContext &c) {
   ++g_ticks;
   MMU &m = c.mmu;
+  static bool panel = false;
+  if (const bool p = g_demo_panel.load(std::memory_order_relaxed); p != panel) panel_changed(m, panel = p);
   const int scene = (int)m.read16(kScene);
   const uint32_t gmode = m.read32(kGameMode);
   const uint32_t exef = m.read32(kExeFrame);
@@ -252,6 +286,7 @@ void force_demo_tick(CPUContext &c) {
     unsigned seen = 0;
     for (int i = 0; i < 15; ++i) { uint8_t v = m.read8(kTable + i); if (v < 15) seen |= 1u << v; }
     if (seen != 0x7FFF) return;
+    for (int i = 0; i < 15; ++i) g_table_orig[i] = m.read8(kTable + i);
     g_table_ready = true;
     if (g_log >= 2) std::printf("[DEMO] tabla barajada vista (tick %u)\n", g_ticks);
   }

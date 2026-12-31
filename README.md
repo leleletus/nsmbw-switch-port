@@ -154,6 +154,9 @@ The diagnostic aids are optional and are only enabled if the user asks for them:
 - Performance panel: hidden while playing. **Hold − and + together for 1.5 seconds** to show or hide it (not with a single
   Joy-Con, which only has one of them). With `fps_overlay = true` in `[switch]` it is there from the start. It shows fps, average and worst frame time,
   resolution, CPU and GPU clocks, the load of every core available to the game, and RAM. No measurable cost on Switch 1.
+  **While the panel is shown, the title screen always plays the same scenes in the same order**, so that two tests can be compared:
+  2-1 (desert), 1-4 (underwater), 7-6 (sky), 3-5 (clouds) and the castle film. Leave the title screen alone: each scene starts after
+  about 15 seconds. The list starts again from 2-1 every time the panel is shown; with the panel hidden, the game picks them at random.
 - Detailed log and profiler: a `debug.toml` file next to the `.nro` (see `tools/switchctl/debug.toml.maestro`,
   which is the one used for measuring). It costs performance; **delete it to play**.
 
