@@ -14,6 +14,9 @@ sudo pacman -S --needed switch-dev switch-sdl2 switch-mesa switch-libdrm_nouveau
 
 It is installed in `/opt/devkitpro`: devkitA64 (GCC for ARM64), libnx, SDL2, Mesa (OpenGL/EGL) and libdrm_nouveau.
 
+The port uses **SDL2** (2.28.5), not SDL3, for the window, events and sound. Controllers are read with libnx, not with SDL: see
+[MANDOS_SWITCH.md](switch/MANDOS_SWITCH.md) (in Spanish).
+
 ## 2. Build
 
 ```fish

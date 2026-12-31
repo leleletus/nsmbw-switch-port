@@ -17,6 +17,27 @@ y `src/core/main.cpp` (r10e/r10f).
 | **Cuando el juego tiene su propia pantalla de "añadir mando", ciérrala tú al terminar el selector.** | En Wii el jugador pulsa + al acabar de sincronizar. Tras el selector de Switch el jugador no sabe que debe pulsar +: se inyecta un toque corto de + en el jugador 1 (r10f). |
 | **Muestra el selector con colores y nombres por jugador** (`enable_identification_color`, `hidLaSetExplainText`). | Se ve como un juego de Switch: en NSMBW, Mario/Luigi/Toad/Toad con sus colores. |
 
+## SDL2, no SDL3: qué usa cada parte
+
+NSMBWnx usa **SDL2 2.28.5** (paquete `switch-sdl2` de devkitPro) en las dos consolas. **No usa SDL3.**
+
+| Parte | Switch 1 | Switch 2 |
+|---|---|---|
+| Ventana, eventos y salida de sonido | SDL2 | SDL2 solo para eventos y sonido |
+| Imagen | deko3d (u OpenGL con `backend = "opengl"`) | Vulkan directo |
+| **Mandos, movimiento y vibración** | **libnx** (`hid*`/`pad*`), sin SDL | **la misma API de libnx** (libounce), sin SDL |
+| App `NSMBWnx.nro` | solo libnx | solo libounce |
+
+**Joy-Con 2 suelto y SDL2 (visto en el port de Funkin, Switch 2, 31-dic-2026).** SDL2 solo gira los botones y el stick si
+`hidGetNpadDeviceType` da exactamente JoyLeft o JoyRight. Con un Joy-Con 2 derecho suelto lo trató como un mando entero: A seguía
+siendo A y el stick no movía. En cambio, `hidGetNpadStyleSet(No1)` sí da `JoyRight`. Dos arreglos:
+
+- leer los mandos con libnx y decidir por el **estilo**, como hace este port (`active_style` en `switch_input.cpp`);
+- si el port usa los mandos de SDL2: enlazar con `--wrap=hidGetNpadDeviceType` y devolver JoyLeft/JoyRight según el estilo (Funkin).
+
+Sin probar: NSMBWnx con un Joy-Con 2 suelto, el Joy-Con 2 izquierdo, y si SDL3 se comporta igual. Si algún día se pasa a SDL3, hay que
+repetir las pruebas del final de este documento antes de usar sus mandos.
+
 ## Girar el stick de un Joy-Con suelto (sostenido en horizontal)
 
 Valores del stick en coordenadas "vertical" `(vx, vy)` (y hacia la punta con el botón L/R):
