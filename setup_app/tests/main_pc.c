@@ -28,11 +28,11 @@ int main(int argc, char **argv) {
     if (!f || !fread(font, 1, sizeof(font), f) || lnx_ui_font(font)) return 2;
     fclose(f);
     lnx_ui_target(px, LNX_SCREEN_W);
-    app_config c = {argv[1], argv[2], argv[3], argv[4], argv[5][0] == '-' ? NULL : argv[5], !strcmp(argv[6], "es"), strcmp(argv[5], "-offline") != 0, getenv("PANEL") != NULL};
+    app_config c = {argv[1], argv[2], argv[3], argv[4], argv[5][0] == '-' ? NULL : argv[5], !strcmp(argv[6], "es"), strcmp(argv[5], "-offline") != 0};
     app_start(&c);
-    int r = APP_RUN;
+    int r = app_keys(getenv("PANEL") ? KEY_L : 0);
     for (char *t = strtok(argv[8], ","); t && r == APP_RUN; t = strtok(NULL, ",")) {
-        const char *keys = "ABXY+", *k = strchr(keys, t[0]);
+        const char *keys = "ABXY+L", *k = strchr(keys, t[0]);
         if (k) r = app_keys(1u << (k - keys));
         else if (t[0] == 'm') usleep((useconds_t)atoi(t + 1) * 1000);
         else if (t[0] == 'w') for (int i = 0; i < 6000 && app_busy(); i++) { app_tick(); usleep(10000); }

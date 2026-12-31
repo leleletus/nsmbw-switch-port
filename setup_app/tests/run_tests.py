@@ -139,6 +139,7 @@ assert cfg.read_text() == "skip=9.0.0\n"
 cfg.write_text("skip=9.0.0\n")
 run("auto: skipped before: game", "a", LAUNCH, no_asset=1, tag="v9.0.0", keep_cfg=True, **A)
 run("L held: stays in the panel", "a,+", EXIT, tag="v" + HAVE)
+run("L seen late, while it checks: stays in the panel", "m5,L,a,+", EXIT, tag="v" + HAVE, **A)
 
 if pics:
     pics.mkdir(parents=True, exist_ok=True)

@@ -25,7 +25,7 @@ enum { NET_OFF, NET_RUNNING, NET_OK, NET_FAILED };
 static app_config C;
 static lnx_theme theme;
 static int screen, dirty, last_step;
-static int stay, dismissed;   /* the player looked at the help; the player answered the update offer */
+static int stay, dismissed;   /* the player held L or looked at the help; the player answered the update offer */
 static char port_nro[512], data_dir[512], user_agent[64], app_name[64];
 
 /* Written by one worker each, read by the UI after its *_done / net flag is set. */
@@ -138,6 +138,7 @@ static void download(void) {
 }
 
 int app_keys(unsigned k) {
+    if (k & KEY_L) stay = 1;
     if (!k) return APP_RUN;
     switch (screen) {
     case HOME:
@@ -203,7 +204,7 @@ int app_tick(void) {
 }
 
 int app_auto(void) {
-    if (C.panel || stay || screen != HOME || !ready() || net == NET_RUNNING) return APP_RUN;
+    if (stay || screen != HOME || !ready() || net == NET_RUNNING) return APP_RUN;
     if ((can_update() && !dismissed) || port_notice()) return APP_RUN;
     return APP_LAUNCH;
 }
@@ -312,7 +313,7 @@ static void draw_offer(void) {
     char s[600], size[32], notes[3000];
     lnx_format_bytes((double)release.size, size, sizeof(size));
     snprintf(s, sizeof(s), T("Update available: %s", "Actualización disponible: %s"), release.version);
-    lnx_ui_frame(&theme, s, NULL);
+    lnx_ui_frame(&theme, s, app_name);
     snprintf(s, sizeof(s), T("You have NSMBWnx Setup %s. This downloads %s (%s) from the port's GitHub releases, checks its SHA-256 and replaces this app. The game, its files and your saves are not touched.",
                              "Tienes NSMBWnx Setup %s. Se descarga %s (%s) de las versiones publicadas en GitHub, se comprueba su SHA-256 y se reemplaza esta app. No se tocan el juego, sus archivos ni tus partidas."),
              C.version, release.asset_name, size);
@@ -331,7 +332,7 @@ static void draw_download(void) {
     char s[160], a[32], b[32];
     double f = dl.bytes_total ? (double)dl.bytes_done / (double)dl.bytes_total : 0;
     snprintf(s, sizeof(s), T("Downloading the update (%s)", "Descargando la actualización (%s)"), release.version);
-    lnx_ui_frame(&theme, s, NULL);
+    lnx_ui_frame(&theme, s, app_name);
     lnx_format_bytes((double)dl.bytes_done, a, sizeof(a));
     lnx_format_bytes((double)dl.bytes_total, b, sizeof(b));
     snprintf(s, sizeof(s), T("%s of %s", "%s de %s"), a, b);
@@ -343,7 +344,7 @@ static void draw_download(void) {
 }
 
 static void message(const char *title, int mark, const char *text, const char *keys) {
-    lnx_ui_frame(&theme, title, NULL);
+    lnx_ui_frame(&theme, title, app_name);
     lnx_ui_round(60, 210, 1160, 260, 14, theme.card_bg);
     lnx_ui_mark(110, 300, 80, mark, &theme);
     int h = lnx_ui_text(0, 0, 940, 24, 0, text, 6, 0);

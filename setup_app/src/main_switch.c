@@ -65,17 +65,15 @@ int main(int argc, char **argv) {
 
     int net = online();
     if (net) net = R_SUCCEEDED(socketInitializeDefault());
-    app_config cfg = {PORT_DIR, self, SKIP_FILE, APP_VERSION, API_BASE, spanish(), net, 0};
-    /* L held while opening: the panel, instead of going straight into the game */
-    padUpdate(&pad);
-    cfg.panel = (padGetButtons(&pad) & HidNpadButton_L) != 0;
+    app_config cfg = {PORT_DIR, self, SKIP_FILE, APP_VERSION, API_BASE, spanish(), net};
     app_start(&cfg);
 
     while (appletMainLoop() && result == APP_RUN) {
         padUpdate(&pad);
         u64 d = padGetButtonsDown(&pad);
         result = app_keys((d & HidNpadButton_A ? KEY_A : 0) | (d & HidNpadButton_B ? KEY_B : 0) | (d & HidNpadButton_X ? KEY_X : 0) |
-                          (d & HidNpadButton_Y ? KEY_Y : 0) | (d & HidNpadButton_Plus ? KEY_PLUS : 0));
+                          (d & HidNpadButton_Y ? KEY_Y : 0) | (d & HidNpadButton_Plus ? KEY_PLUS : 0) |
+                          (padGetButtons(&pad) & HidNpadButton_L ? KEY_L : 0)); /* in every frame: the first reads of the controller are empty */
         appletSetAutoSleepDisabled(app_busy());
         if (app_tick()) app_draw();
         if (result == APP_RUN) result = app_auto();

@@ -5,7 +5,7 @@
 
 #define TOOL_URL "https://github.com/leleletus/nsmbw-switch-port"
 
-enum { KEY_A = 1, KEY_B = 2, KEY_X = 4, KEY_Y = 8, KEY_PLUS = 16 };
+enum { KEY_A = 1, KEY_B = 2, KEY_X = 4, KEY_Y = 8, KEY_PLUS = 16, KEY_L = 32 /* held at any moment: stay in the panel */ };
 enum { APP_RUN, APP_EXIT, APP_LAUNCH };
 
 typedef struct {
@@ -16,7 +16,6 @@ typedef struct {
     const char *api_base;   /* NULL = GitHub */
     int spanish;
     int online;
-    int panel;              /* stay in the panel instead of starting the game when nothing needs attention */
 } app_config;
 
 void app_start(const app_config *cfg);   /* starts the checks on worker threads */

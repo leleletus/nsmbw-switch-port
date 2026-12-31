@@ -4,7 +4,7 @@ A small homebrew program (Switch 1 and Switch 2) for people who install the port
 `NSMBWnx.nro` it can be downloaded.
 
 **With everything in place it goes straight into the game.** It only stops when something is missing or when, with internet, there is a
-newer version. Without internet, or if GitHub does not answer in about 4 seconds, the game starts. Hold L while opening it to see the panel.
+newer version. Without internet, or if GitHub does not answer in about 4 seconds, the game starts. Press L while it checks to see the panel.
 
 - Checks that `sdmc:/switch/NSMBWnx/NSMBWnx.nro` is there and complete, and shows its version.
 - Checks the game files: `main.dol` by SHA-256 and every other file against the disc's own list (`fst.bin`), so an interrupted
