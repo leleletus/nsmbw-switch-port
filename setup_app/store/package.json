@@ -10,6 +10,6 @@
   "dependencies": {},
   "requiredDeletion": [],
   "userDeletion": [
-    "sdmc:/switch/NSMBWnx/app.cfg"
+    "sdmc:/switch/NSMBWnx/"
   ]
 }

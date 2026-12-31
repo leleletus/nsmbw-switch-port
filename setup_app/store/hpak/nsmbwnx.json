@@ -12,9 +12,9 @@
   "source": "https://github.com/leleletus/nsmbw-switch-port/releases/latest/download/NSMBWnx-Switch2.nro",
   "file": "NSMBWnx-Switch2.nro",
   "path": "sdmc:/switch/NSMBWnx/",
-  "updated": "31/12/2026 11:40",
+  "updated": "31/12/2026 15:16",
   "requiredDeletion": [],
   "userDeletion": [
-    "sdmc:/switch/NSMBWnx/app.cfg"
+    "sdmc:/switch/NSMBWnx/"
   ]
 }
