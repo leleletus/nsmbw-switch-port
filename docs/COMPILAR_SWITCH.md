@@ -45,12 +45,13 @@ avisa si el disco no es la revisión correcta.
 
 ```
 SD:/switch/NSMBWnx/
-├── NSMBWnx.nro      ← nsmbw/build/nsmbw.nro renombrado
+├── NSMBWnx.nro      ← la app que se abre (setup_app/: make)
+├── NSMBWnx.game     ← nsmbw/build/nsmbw.nro renombrado
 ├── cache/shadercache.bin  ← (R8, recomendado) caché de shaders que se lleva: switch/NSMBWnx/cache/
 └── data/            ← sys/ y files/ del disco extraído
 ```
 
-`config.toml`, `save/`, `cache/` y `logs/` los crea el `.nro`. La caché de `cache/` es la de
+`config.toml`, `save/`, `cache/` y `logs/` los crea el juego. La caché de `cache/` es la de
 `r8/shaders/cache_switch/shadercache.bin` (201 programas, solo fuentes): sin ella cada shader nuevo se compila
 mientras se juega (~20-50 ms con los programas separables de R8; ~2 s con los enlazados de r7b). Si la consola ya
 tiene una caché propia, unirlas con `python3 -I r8/shaders/tools/nsc2.py merge <salida> <una> <otra>`. Para probar con registros, agrega `debug.toml`
@@ -62,9 +63,9 @@ Copia por MTP (DBI → "MTP Responder") desde Linux con KDE:
 
 ```fish
 kioclient copy --noninteractive switch/NSMBWnx "mtp:/DBI MTP Responder/1: SD Card/switch/"
-# solo el .nro después de recompilar:
-kioclient remove "mtp:/DBI MTP Responder/1: SD Card/switch/NSMBWnx/NSMBWnx.nro"
-kioclient copy --noninteractive switch/NSMBWnx/NSMBWnx.nro "mtp:/DBI MTP Responder/1: SD Card/switch/NSMBWnx/"
+# solo el juego después de recompilar:
+kioclient remove "mtp:/DBI MTP Responder/1: SD Card/switch/NSMBWnx/NSMBWnx.game"
+kioclient copy --noninteractive switch/NSMBWnx/NSMBWnx.game "mtp:/DBI MTP Responder/1: SD Card/switch/NSMBWnx/"
 ```
 
 ### Dónde busca sus archivos

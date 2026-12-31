@@ -55,7 +55,7 @@ Cronología completa: [`docs/HISTORIA.md`](docs/HISTORIA.md). Bitácora íntegra
 | `r9/<frente>/` | Un directorio por frente de trabajo: su `LEEME.md`, parches (`*.patch`, `parches/`) y guiones (`tools/`). |
 | `r9/tools_comunes/` | Herramientas compartidas (línea de resumen de corridas, verificación en la máquina de pruebas, plan de limpieza). |
 | `scripts/` | Guiones del PC de desarrollo (límites de memoria, vigilante, cadenas de compilación/PGO, control remoto). |
-| `setup_app/` | [NSMBWnx Setup](setup_app/README.md) (en inglés): comprueba la instalación en la consola, muestra un QR de la herramienta de PC y avisa de versiones nuevas. |
+| `setup_app/` | [`NSMBWnx.nro`](setup_app/README.md) (en inglés): la app que se abre en la consola, sin nada del juego. Comprueba los archivos, se actualiza sola y entra al juego (`NSMBWnx.game`, que construye cada persona en su PC). |
 | `tools/switchctl/` | Control de la Switch por red (Wi-Fi): banco de medida, cola de corridas, verificación de imagen, `debug.toml.maestro`. |
 | `docs/` | Guías: compilar para PC y Switch, jugar, depurar, diseño (deko3d, fastmem), CPU/GPU de la Switch, `HISTORIA.md`. |
 | `status/ESTADO.md` | Bitácora de estado, la más reciente primero (≈ 370 líneas). |
@@ -129,20 +129,19 @@ usa `debug.toml` (`tools/switchctl/debug.toml.maestro`) y el control remoto por 
 - El recompilador de terceros tiene licencia propia **de uso no comercial** y prohíbe el entrenamiento de IA
   ([`recompilador/LICENSE_NWiiRecomp`](recompilador/LICENSE_NWiiRecomp)); las obras derivadas deben mantener esas condiciones.
 - «Nintendo», «Wii», «Switch» y «New Super Mario Bros.» son marcas de Nintendo; este proyecto no está afiliado a ella.
-- Licencia de este repositorio: la misma del proyecto original del que deriva (ver `LICENSE`): uso no comercial y atribución. No incluye nada del juego; el NRO no se distribuye: cada quien lo construye con `tools/construir_nro` a partir de su propia copia.
+- Licencia de este repositorio: la misma del proyecto original del que deriva (ver `LICENSE`): uso no comercial y atribución. No incluye nada del juego; la parte del juego (`NSMBWnx.game`) no se distribuye: cada quien la construye con `tools/construir_nro` a partir de su propia copia.
 
 ## Qué ve el usuario final (sin depuración)
 
-Una instalación normal (el `.nro` construido con `tools/construir_nro` + los datos de `tools/preparar_sd`) **no muestra
+Una instalación normal (la carpeta que deja `tools/construir_nro`) **no muestra
 contador de fps ni escribe registros**: el juego arranca en modo silencioso y solo guarda errores graves en
 `logs/nwii_err.log`. No hay que desactivar nada.
 
 Las ayudas de diagnóstico son opcionales y solo se activan si el usuario las pide:
 
-- Archivos del juego: al empezar, el `.nro` comprueba por nombre y tamaño que estén todos los del disco y, si falta alguno, dice
-  cuál. Si cambiaste archivos a propósito, `check_files = false` en la sección `[switch]` de `config.toml` lo quita.
-- Aviso de versión nueva: con internet, el juego pregunta a GitHub al empezar (unos 4 segundos como mucho) y solo se detiene si
-  hay una más nueva. `check_updates = false` lo quita.
+- Al abrir, la app `NSMBWnx` comprueba que estén todos los archivos del disco y, con internet, si hay una versión nueva (unos 4
+  segundos como mucho). Si no hay nada que decir, entra directa al juego. La app se actualiza sola; si además hay mejoras del juego,
+  avisa de que hay que construirlo otra vez en el PC. Los dos avisos se pueden quitar con X.
 - Panel de rendimiento: oculto al jugar. **Mantén − y + a la vez 1,5 segundos** para verlo u ocultarlo (con un Joy-Con suelto no se
   puede: solo tiene uno de los dos). Con `fps_overlay = true` en `[switch]` ya sale al empezar. Muestra fps, tiempo medio y peor de fotograma,
   resolución, relojes de CPU y GPU, carga de cada núcleo disponible y RAM. Sin coste medible en Switch 1.

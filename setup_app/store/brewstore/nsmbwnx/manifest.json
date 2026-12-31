@@ -1,0 +1,15 @@
+{
+  "packages": [
+    {
+      "name": "nsmbwnx",
+      "title": "NSMBWnx",
+      "author": "leleletus",
+      "description": "The NSMBWnx app: checks your files, updates itself and starts the port you build on a PC from your own copy of the game. Nothing from the game is included.",
+      "icon": "https://raw.githubusercontent.com/leleletus/nsmbw-switch-port/main/setup_app/icon.png",
+      "url": "https://github.com/leleletus/nsmbw-switch-port",
+      "category": "uti",
+      "release": "latest",
+      "asset": "NSMBWnx-Switch2.nro"
+    }
+  ]
+}

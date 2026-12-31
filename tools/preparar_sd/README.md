@@ -1,7 +1,8 @@
 # preparar_sd: prepares the SD card for NSMBWnx
 
 NSMBWnx is a native port of **New Super Mario Bros. Wii** for Nintendo Switch
-(homebrew). The `NSMBWnx.nro` file **contains only the port's code, not the game**:
+(homebrew). The `NSMBWnx.nro` app **contains nothing from the game**. The translated program (`NSMBWnx.game`) is built by
+`construir_nro` on your PC;
 graphics, sounds and levels are read from the SD card, and they come from **your own copy**
 of the disc.
 
@@ -96,7 +97,7 @@ python3 preparar_sd.py ~/NSMBW_extraido --salida ~/NSMBW_para_SD         # to a 
 |---|---|
 | `--sd LETRA_O_RUTA` | (drive letter or path) Copies directly to `<SD>/switch/NSMBWnx/`. |
 | `--salida DIR` | Leaves the result in `DIR/switch/NSMBWnx/` (by default `NSMBWnx_SD` in the current folder). |
-| `--nro RUTA` | Also copies `NSMBWnx.nro` (if it is next to `preparar_sd.py`, it copies it by itself). |
+| `--nro RUTA` | Also copies `NSMBWnx.nro` and the `NSMBWnx.game` beside it (if it is next to `preparar_sd.py`, it copies them by itself). |
 | `--herramienta RUTA` | Path to `wit(.exe)` or `DolphinTool(.exe)`. |
 | `--comprobar` | Also compares by SHA-256 what was already copied (slower; useful if you suspect the SD card). |
 | `--autotest` | Internal tests with tiny fake data (does not need the game). |
@@ -108,7 +109,8 @@ python3 preparar_sd.py ~/NSMBW_extraido --salida ~/NSMBW_para_SD         # to a 
 SD:/
 └── switch/
     └── NSMBWnx/
-        ├── NSMBWnx.nro      ← the port (you copy it, or use --nro)
+        ├── NSMBWnx.nro      ← the app you open (you copy it, or use --nro)
+        ├── NSMBWnx.game     ← the game built on your PC (same)
         ├── data/
         │   ├── sys/         main.dol, boot.bin, bi2.bin, fst.bin, apploader.img (3.8 MB)
         │   └── files/       the 1184 files of the disc (348 MB)
@@ -132,9 +134,9 @@ The tool:
   `config.toml`; it only writes inside `switch/NSMBWnx/data/` and, if they did not exist,
   `config.toml` and `save/`. When reading an image it uses a temporary folder that it deletes when done.
 
-## Copying the NRO and starting
+## Copying the port and starting
 
-1. If you did not use `--nro`, copy `NSMBWnx.nro` to `SD:/switch/NSMBWnx/NSMBWnx.nro`
+1. If you did not use `--nro`, copy `NSMBWnx.nro` and `NSMBWnx.game` to `SD:/switch/NSMBWnx/`
    (in the same folder as `data/`).
 2. If you used `--salida`, copy the **contents** of that folder (the `switch` folder) to the
    **root** of the SD card; it merges with the `switch/` you already have.

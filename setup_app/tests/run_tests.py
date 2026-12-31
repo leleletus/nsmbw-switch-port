@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of NSMBWnx Setup on a PC:  python3 tests/run_tests.py <your SMNE01 folder: sys/ and files/> <NSMBWnx.nro you built> [pictures folder]
+"""Tests of the app NSMBWnx on a PC:  python3 tests/run_tests.py <your SMNE01 folder: sys/ and files/> <NSMBWnx.game you built> [pictures folder]
 A local server plays the part of GitHub. The game folder is only read (the broken copies are made of links)."""
 import hashlib, http.server, json, os, shutil, subprocess, sys, tempfile, threading, time
 from pathlib import Path
@@ -25,14 +25,14 @@ class Server(http.server.BaseHTTPRequestHandler):
             if mode.get("api"):
                 self.send_response(mode["api"]); self.end_headers(); return
             sha = hashlib.sha256(NEW).hexdigest() if not mode.get("bad_sha") else "0" * 64
-            a = {"name": "NSMBWnx-Setup.nro", "uploader": {"login": "x", "id": 1}, "size": len(NEW), "browser_download_url": base + "/file"}
+            a = {"name": "NSMBWnx-Switch1.nro", "uploader": {"login": "x", "id": 1}, "size": len(NEW), "browser_download_url": base + "/file"}
             if not mode.get("no_digest"): a["digest"] = "sha256:" + sha
-            other = {"name": "NSMBWnx-Setup-Switch2.nro", "size": 5, "digest": "sha256:" + "1" * 64, "browser_download_url": base + "/wrong"}
+            other = {"name": "NSMBWnx-Switch2.nro", "size": 5, "digest": "sha256:" + "1" * 64, "browser_download_url": base + "/wrong"}
             assets = [other, a]
-            if mode.get("sidecar"): assets.append({"name": "NSMBWnx-Setup.nro.sha256", "size": 80, "browser_download_url": base + "/sha"})
+            if mode.get("sidecar"): assets.append({"name": "NSMBWnx-Switch1.nro.sha256", "size": 80, "browser_download_url": base + "/sha"})
             if mode.get("no_asset"): assets = []
             b = json.dumps({"url": "u", "author": {"login": "l"}, "tag_name": mode.get("tag", "v1.0.8"), "name": "n", "assets": assets, "body": NOTES}).encode()
-        elif self.path == "/sha": b = (hashlib.sha256(NEW).hexdigest() + "  NSMBWnx-Setup.nro\n").encode()
+        elif self.path == "/sha": b = (hashlib.sha256(NEW).hexdigest() + "  NSMBWnx-Switch1.nro\n").encode()
         elif self.path == "/file":
             if mode.get("gone"): self.send_response(404); self.end_headers(); return
             b = NEW + b"x" if mode.get("bigger") else NEW
@@ -50,20 +50,24 @@ srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Server)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 API = "http://127.0.0.1:%d" % srv.server_port
 good = tmp / "good"; good.mkdir()
-(good / "NSMBWnx.nro").symlink_to(nro); (good / "data").symlink_to(game)
-me = tmp / "NSMBWnx-Setup.nro"; cfg = tmp / "setup.cfg"
+(good / "NSMBWnx.game").symlink_to(nro); (good / "data").symlink_to(game)
+me = tmp / "NSMBWnx-Switch1.nro"; cfg = tmp / "app.cfg"
+import struct
+_b = nro.read_bytes(); _n = struct.unpack_from("<I", _b, 0x18)[0]; HAVE = _b[_n + struct.unpack_from("<Q", _b, _n + 0x18)[0] + 0x3060:][:16].rstrip(b"\0").decode()  # version inside the game file given
 count = failed = 0
 
 
-def run(name, script, want, port=good, api_url=API, lang="en", version="1.0.7", self_nro=None, keep_cfg=False, files=None, panel=True, **m):
-    """files: expected state of this program's file: 'old', 'new'"""
+def run(name, script, want, port=good, api_url=API, lang="en", version="1.0.7", self_nro=None, keep_cfg=False, files=None, panel=True, game_version=None, starts=None, **m):
+    """files: expected state of this program's file: 'old', 'new'. starts: what it must start next"""
     global count, failed
     mode.clear(); mode.update(m)
-    if not keep_cfg: cfg.unlink(missing_ok=True)
+    for c in (cfg, Path(str(cfg) + ".game"), Path(str(cfg) + ".files")):
+        if not keep_cfg: c.unlink(missing_ok=True)
     me.write_bytes(b"old program")
-    r = subprocess.run([EXE, port, me if self_nro is None else self_nro, cfg, version, api_url, lang, FONT, script], cwd=tmp, env=dict({k: v for k, v in os.environ.items() if k != "PANEL"}, **({"PANEL": "1"} if panel else {})), capture_output=True, text=True, timeout=120)
+    r = subprocess.run([EXE, port, me if self_nro is None else self_nro, cfg, version, game_version or HAVE, api_url, lang, FONT, script], cwd=tmp, env=dict({k: v for k, v in os.environ.items() if k != "PANEL"}, **({"PANEL": "1"} if panel else {})), capture_output=True, text=True, timeout=120)
     out = r.stdout.strip()
     ok = r.returncode == 0 and out.startswith("result %d" % want) and not r.stderr
+    if want == LAUNCH: ok &= out == "result 2 %s" % (starts or port / "NSMBWnx.game")
     if files:
         ok &= me.read_bytes() == (NEW if files == "new" else b"old program") and not Path(str(me) + ".new").exists()
         ok &= Path(str(me) + ".old").exists() == (files == "new")
@@ -84,15 +88,15 @@ run("nothing installed, English", "w,m50,A,snothing_en,+", EXIT, port=empty, tag
 run("first picture while checking", "schecking_en,w,+", EXIT, tag="v1.0.0")
 
 wrong = tmp / "wrong"; (wrong / "data/sys").mkdir(parents=True); (wrong / "data/files").mkdir()
-(wrong / "data/sys/main.dol").write_bytes(b"another game"); (wrong / "NSMBWnx.nro").write_bytes(nro.read_bytes()[:5_000_000])
+(wrong / "data/sys/main.dol").write_bytes(b"another game"); (wrong / "NSMBWnx.game").write_bytes(nro.read_bytes()[:5_000_000])
 run("wrong disc and cut .nro", "w,m50,A,swrong_es,+", EXIT, port=wrong, lang="es", tag="v1.0.0")
 
-part = tmp / "part"; (part / "data").mkdir(parents=True); (part / "NSMBWnx.nro").symlink_to(nro); (part / "data/sys").symlink_to(game / "sys")
+part = tmp / "part"; (part / "data").mkdir(parents=True); (part / "NSMBWnx.game").symlink_to(nro); (part / "data/sys").symlink_to(game / "sys")
 shutil.copytree(game / "files", part / "data/files", copy_function=lambda s, d: os.symlink(os.path.realpath(s), d))
 links = sorted(p for p in (part / "data/files").rglob("*") if p.is_symlink())
 links[3].unlink(); links[10].unlink(); links[10].write_bytes(b"cut")
-run("one file missing, one cut", "w,m50,A,spart_es,+", EXIT, port=part, lang="es", tag="v1.0.0")
-badfst = tmp / "badfst"; (badfst / "data/sys").mkdir(parents=True); (badfst / "data/files").symlink_to(game / "files"); (badfst / "NSMBWnx.nro").symlink_to(nro)
+run("one file missing, one cut: told", "w,m50,spart_es,+", EXIT, port=part, lang="es", tag="v1.0.0")
+badfst = tmp / "badfst"; (badfst / "data/sys").mkdir(parents=True); (badfst / "data/files").symlink_to(game / "files"); (badfst / "NSMBWnx.game").symlink_to(nro)
 for n in ("main.dol", "boot.bin"): (badfst / "data/sys" / n).symlink_to(game / "sys" / n)
 f = bytearray((game / "sys/fst.bin").read_bytes())
 for name, change in (("fst: huge count", lambda b: b.__setitem__(slice(8, 12), b"\xff" * 4)), ("fst: bad names", lambda b: b.__setitem__(slice(12, 600), b"\x01" + b"\xff" * 587)), ("fst: cut", lambda b: b.__delitem__(slice(500, None)))):
@@ -101,12 +105,13 @@ for name, change in (("fst: huge count", lambda b: b.__setitem__(slice(8, 12), b
 
 run("offer, later, plays", "w,m50,soffer_en,B,A", LAUNCH, files="old")
 run("offer in Spanish", "w,m50,soffer_es,B,shome_offer_es,+", EXIT, lang="es", files="old")
-run("update", "w,m50,A,w,m50,supdated_es,A", EXIT, lang="es", files="new")
-run("update with a .sha256 file", "w,m50,A,w,m50,A", EXIT, files="new", no_digest=1, sidecar=1)
+run("update", "w,m50,A,w,m50,supdated_es,+", EXIT, lang="es", files="new")
+run("update, then this app again", "w,m50,A,w,m50,A", LAUNCH, files="new", starts=me)
+run("update with a .sha256 file", "w,m50,A,w,m50,+", EXIT, files="new", no_digest=1, sidecar=1)
 run("no SHA-256: refused", "w,m50,A,w,m50,snosha_en,B,+", EXIT, files="old", no_digest=1)
 run("wrong SHA-256: refused", "w,m50,A,w,m50,sbadsha_es,B,A", LAUNCH, lang="es", files="old", bad_sha=1)
 run("file 404", "w,m50,A,w,m50,B,+", EXIT, files="old", gone=1)
-run("connection cut once: retried", "w,m50,A,w,m50,A", EXIT, files="new", cut_once=1)
+run("connection cut once: retried", "w,m50,A,w,m50,+", EXIT, files="new", cut_once=1)
 run("cancelled", "w,m50,A,m900,m1,sdownloading_es,B,w,m50,scancelled_es,B,A", LAUNCH, lang="es", files="old", slow=1)
 run("closed during the download", "w,m50,A,m500", RUN, files="old", slow=1)
 run("skip this version", "w,m50,X,A", LAUNCH, files="old")
@@ -117,9 +122,7 @@ run("a newer one is offered again", "w,m50,B,A", LAUNCH, files="old", keep_cfg=T
 run("release without this file", "w,m50,A", LAUNCH, files="old", no_asset=1)
 run("own path unknown: no offer", "w,m50,A", LAUNCH, self_nro="")
 
-# without L held: straight into the game unless there is something to say. "1.0.6" is the version inside the .nro given
-import struct
-_b = nro.read_bytes(); _n = struct.unpack_from("<I", _b, 0x18)[0]; HAVE = _b[_n + struct.unpack_from("<Q", _b, _n + 0x18)[0] + 0x3060:][:16].rstrip(b"\0").decode()
+# without L held: straight into the game unless there is something to say.
 A = dict(panel=False)
 run("auto: offline, complete", "a", LAUNCH, api_url="-offline", **A)
 run("auto: online, up to date", "a", LAUNCH, tag="v" + HAVE, **A)
@@ -130,14 +133,28 @@ run("auto: files missing, offline: stays", "a,sauto_part_es,+", EXIT, port=part,
 run("auto: nothing installed: stays", "a,+", EXIT, port=empty, tag="v1.0.0", **A)
 run("auto: new version of this app: asks", "a,sauto_offer_es", RUN, lang="es", files="old", **A)
 run("auto: later: into the game", "w,m50,B,a", LAUNCH, files="old", **A)
-run("auto: update accepted", "w,m50,A,w,m50,A", EXIT, files="new", **A)
+run("auto: update accepted", "w,m50,A,w,m50,+", EXIT, files="new", **A)
 run("auto: update failed, go on: game", "w,m50,A,w,m50,B,a", LAUNCH, files="old", gone=1, **A)
-run("auto: new port only: tells", "a,sauto_port_es", RUN, lang="es", no_asset=1, tag="v9.0.0", **A)
-run("auto: new port, play", "a,A", LAUNCH, no_asset=1, tag="v9.0.0", **A)
-run("auto: new port, skip: game", "a,X,a", LAUNCH, no_asset=1, tag="v9.0.0", **A)
-assert cfg.read_text() == "skip=9.0.0\n"
-cfg.write_text("skip=9.0.0\n")
-run("auto: skipped before: game", "a", LAUNCH, no_asset=1, tag="v9.0.0", keep_cfg=True, **A)
+run("auto: release without this file: game", "a", LAUNCH, no_asset=1, tag="v9.0.0", **A)
+G = dict(game_version="9.0.0", tag="v1.0.7", **A)
+run("auto: improvements to the game: tells", "a,sgame_new_es", RUN, lang="es", **G)
+run("auto: the same in English, offline", "a,sgame_new_en", RUN, api_url="-offline", **G)
+run("auto: improvements, play", "a,A", LAUNCH, **G)
+run("auto: improvements, not again", "a,X,a", LAUNCH, **G)
+assert Path(str(cfg) + ".game").read_text() == "skip=9.0.0\n" and not cfg.exists()
+Path(str(cfg) + ".game").write_text("skip=9.0.0\n")
+run("auto: told before: game", "a", LAUNCH, keep_cfg=True, **G)
+run("auto: later improvements are told", "a", RUN, keep_cfg=True, **dict(G, game_version="9.0.1"))
+P = dict(port=part, tag="v1.0.0", **A)
+run("auto: files missing: tells", "a", RUN, **P)
+run("auto: files missing, play anyway", "a,A", LAUNCH, **P)
+run("auto: files missing, not again", "a,X,a", LAUNCH, **P)
+links[20].unlink()
+run("auto: one more is missing: tells", "a", RUN, keep_cfg=True, **P)
+old = tmp / "old"; old.mkdir(); (old / "NSMBWnx.nro").symlink_to(nro); (old / "data").symlink_to(game)
+run("auto: game under its old name", "a", LAUNCH, port=old, tag="v1.0.0", starts=old / "NSMBWnx.nro", **A)
+onlyapp = tmp / "onlyapp"; onlyapp.mkdir(); (onlyapp / "NSMBWnx.nro").write_bytes(b"this app"); (onlyapp / "data").symlink_to(game)
+run("auto: only this app: the game is missing", "a,A,sno_game_es,+", EXIT, port=onlyapp, tag="v1.0.0", lang="es", **A)
 run("L held: stays in the panel", "a,+", EXIT, tag="v" + HAVE)
 run("L seen late, while it checks: stays in the panel", "m5,L,a,+", EXIT, tag="v" + HAVE, **A)
 

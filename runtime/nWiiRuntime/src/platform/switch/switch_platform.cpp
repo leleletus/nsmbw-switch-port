@@ -1,11 +1,9 @@
 #ifdef __SWITCH__
 extern "C" char *fake_heap_start;  // libnx: start of the newlib heap (Switch 1)
 #include "../../core/s2.h"  // r34s2
-#include "disc_files.h"
 #include "switch_platform.h"
 #include "tick.h"
 #include "switch_input.h"
-#include "update_check.h"
 #include "sysclk_client.h"
 #include "switch_audio.h"
 #include "switch_profiler.h"
@@ -47,7 +45,7 @@ namespace nwii::runtime::nx {
 namespace {
 
 // Everything lives in the NRO's own folder (e.g. sdmc:/switch/NSMBWnx/ for
-// sdmc:/switch/NSMBWnx/NSMBWnx.nro):
+// sdmc:/switch/NSMBWnx/NSMBWnx.game, started by the app NSMBWnx.nro, see setup_app/):
 //   config.toml  settings (written with defaults when missing)
 //   data/        the user's extracted disc (sys/ and files/)
 //   save/        emulated NAND (Config::load default)
@@ -103,8 +101,6 @@ constexpr const char *kDefaultTomlEn =
     "motion = true             # tilt/shake by moving the controller (false = buttons only)\n"
     "tilt_invert = false       # true = reversed tilt\n"
     "fps_overlay = false       # true = start with the performance panel on screen (hold - and + for 1.5 s to show or hide it)\n"
-    "check_files = true        # look for missing files of the game at every start (false if you changed some on purpose)\n"
-    "check_updates = true      # with internet, ask GitHub at the start whether there is a newer version\n"
 #ifdef __SWITCH2__
     "cpu_boost = \"auto\"        # faster CPU clock (1523 MHz) only when needed: it halves the GPU clock (true = always, false = never)\n"
 #else
@@ -160,8 +156,6 @@ constexpr const char *kDefaultTomlEs =
     "motion = true             # inclinar/sacudir girando el mando (false = solo botones)\n"
     "tilt_invert = false       # true = inclinación al revés\n"
     "fps_overlay = false       # true = empezar con el panel de rendimiento en pantalla (mantén - y + 1,5 s para verlo u ocultarlo)\n"
-    "check_files = true        # buscar archivos del juego que falten al empezar (false si cambiaste alguno a propósito)\n"
-    "check_updates = true      # con internet, pregunta a GitHub al empezar si hay una versión nueva\n"
 #ifdef __SWITCH2__
     "cpu_boost = true          # CPU más rápida mientras juegas (1100 -> 1523 MHz)\n"
 #else
@@ -476,8 +470,6 @@ void load_switch_options() {
     flag(sw, "motion", "NWII_NX_NO_MOTION", false);
     flag(sw, "tilt_invert", "NWII_NX_TILT_INVERT", true);
     flag(sw, "fps_overlay", "NWII_FPS_OVERLAY", true);  // r10: on-screen fps / frame time / thread load
-    flag(sw, "check_files", "NWII_NX_NO_FILE_CHECK", false);
-    flag(sw, "check_updates", "NWII_NX_NO_UPDATE_CHECK", false);
     flag(sw, "cpu_boost", "NWII_NX_CPUBOOST", true);
     // m6r: CPU MHz asked from sys-clk (sysclk_client.cpp); 0 = none
     if (auto v = sw["cpu_mhz"].value<int64_t>()) apply_env("NWII_NX_CPU_MHZ", std::to_string(*v));
@@ -619,32 +611,6 @@ bool message_screen(const char *title, const std::string &text, bool allow_conti
 
 constexpr const char *kToolUrl = "https://github.com/leleletus/nsmbw-switch-port";
 
-// Every file of the disc, by name and size (fst.bin). False = quit.
-bool check_disc_files() {
-  if (env_on("NWII_NX_NO_FILE_CHECK")) return true;
-  static disc_report r;
-  const u64 t0 = armGetSystemTick();
-  disc_files_check(g_game_dir.c_str(), &r, nullptr);
-  std::printf("[NX] game files: %d listed, %d missing, %d with another size, %d ms\n", r.total, r.missing, r.other_size,
-              (int)(armTicksToNs(armGetSystemTick() - t0) / 1'000'000));
-  const int bad = r.missing + r.other_size;
-  if (!bad) return true;
-  std::fprintf(stderr, "[NX] game files: %d missing, %d with another size; first: %s\n", r.missing, r.other_size, r.first);
-  char counts[160];
-  std::snprintf(counts, sizeof counts, tr("Missing: %d. With another size: %d. The first one:", "Faltan: %d. Con otro tamaño: %d. El primero:"),
-                r.missing, r.other_size);
-  return message_screen(
-      tr("Game files are incomplete", "Los archivos del juego están incompletos"),
-      std::string(counts) + "\n" + r.first +
-          tr("\n\nThe copy to the SD card was probably cut short. Copy the data folder again from the PC (your saves are not in "
-             "it). If you continue, the game can stop when it needs one of these files.\n\nDid you change them on purpose? Put "
-             "check_files = false in config.toml.",
-             "\n\nSeguramente la copia a la SD se cortó. Vuelve a copiar la carpeta data desde el PC (tus partidas no están ahí). "
-             "Si continúas, el juego puede pararse cuando necesite uno de esos archivos.\n\n¿Los cambiaste a propósito? Pon "
-             "check_files = false en config.toml."),
-      true, kToolUrl);
-}
-
 bool check_game_files() {
   const std::string dol = g_game_dir + "/sys/main.dol";
   if (!file_exists(dol.c_str()) ||
@@ -692,27 +658,7 @@ bool check_game_files() {
     }
   }
 #endif
-  return check_disc_files();
-}
-
-// With everything in place the game starts at once, unless there is internet and a newer version. False = quit.
-bool g_update_checked = false;  // NSMBWnx Setup has just asked
-bool check_update() {
-  constexpr const char *kSkip = "sdmc:/switch/NSMBWnx-Setup.cfg";  // shared with NSMBWnx Setup
-  std::string latest;
-  if (g_update_checked || env_on("NWII_NX_NO_UPDATE_CHECK") || !newer_release(kSkip, latest)) return true;
-  const u64 key = ask_screen(
-      tr("New version", "Hay una versión nueva"),
-      std::string(tr("Version ", "Salió la versión ")) + latest + tr(" of the port is out. You have ", " del port. Tienes la ") +
-          this_version() +
-          tr(".\n\nBuild it again on the PC with your copy of the game and copy the new NSMBWnx.nro to the SD card. Your saves "
-             "and settings are kept.",
-             ".\n\nConstrúyelo otra vez en el PC con tu copia del juego y copia el NSMBWnx.nro nuevo a la SD. Tus partidas y "
-             "ajustes se conservan."),
-      tr("[A] Play [X] Skip this version [+] Exit", "[A] Jugar [X] Saltar esta versión [+] Salir"),
-      HidNpadButton_A | HidNpadButton_X | HidNpadButton_Plus, kToolUrl);
-  if (key & HidNpadButton_X) skip_release(kSkip, latest);
-  return key & (HidNpadButton_A | HidNpadButton_X);
+  return true;
 }
 
 uint64_t mem_info(InfoType what) {
@@ -889,10 +835,6 @@ static void boost_governor_start();
 
 bool early_init(int *argc, char ***argv) {
   boot_step("start");
-  if (*argc >= 2 && std::strcmp((*argv)[*argc - 1], "--checked") == 0) {
-    g_update_checked = true;
-    --*argc;
-  }
   choose_root(*argc, *argv);
   note_thread(kThreadMain);
   clkrstInitialize();  // r10b: the fps_log line reports the real CPU/GPU clocks
@@ -954,7 +896,6 @@ bool early_init(int *argc, char ***argv) {
 
   if (!check_game_files()) return false;
   if (!check_memory()) return false;
-  if (!check_update()) return false;
 
   boot_step("game files and memory ok");
   // Switch 1, opt-in: CPU at 1785 MHz (the GPU drops to 76.8 MHz while boosted). Switch 2: see boost_governor.

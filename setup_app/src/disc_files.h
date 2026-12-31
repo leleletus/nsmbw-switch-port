@@ -1,6 +1,6 @@
 /*
  * disc_files.h - Are all the files of the disc on the SD card? Compares files/ with fst.bin, the disc's own list
- * (names and sizes). Used by the game at every start and by NSMBWnx Setup. Only reads; C and C++.
+ * (names and sizes). Only reads.
  *
  * Each folder is listed once instead of asking for every file: on the console a stat() opens the file.
  */
@@ -20,6 +20,7 @@
 #endif
 
 typedef struct {
+    int listed;      /* fst.bin could be read */
     int total;       /* files listed in fst.bin */
     int missing;     /* not there */
     int other_size;  /* there with another size: cut copies, or files changed on purpose */
@@ -164,6 +165,7 @@ static inline void disc_files_check(const char *data, disc_report *r, volatile i
         w.root = strlen(data) + 1;
         ok = disc_folder(&w, 1, w.count, 0);
     }
+    r->listed = ok;
     if (!ok) disc_bad(r, "sys/fst.bin", 1);
     free(fst);
 }

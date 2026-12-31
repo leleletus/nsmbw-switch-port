@@ -18,11 +18,12 @@ Trae lo mismo que la versión de PC `NSMBW_r6`:
 
 ## 1. Cómo debe quedar la microSD
 
-Todo en **una sola carpeta**, junto al NRO. Solo copias 2 cosas, el resto se crea solo:
+Todo en **una sola carpeta**, junto al NRO. Solo copias esto, el resto se crea solo:
 
 ```
 SD:/switch/NSMBWnx/
-├── NSMBWnx.nro     ← el port
+├── NSMBWnx.nro     ← la app que se abre
+├── NSMBWnx.game    ← el juego, construido en tu PC
 ├── cache/shadercache.bin  ← (desde R8) los gráficos ya preparados que vienen con el port: cópialo también
 ├── data/           ← TU disco NSMBW USA extraído
 │   ├── sys/   (main.dol, boot.bin, bi2.bin, fst.bin, apploader.img)

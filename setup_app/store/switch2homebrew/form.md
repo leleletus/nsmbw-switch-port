@@ -4,7 +4,7 @@ Needs an account and is reviewed by an editor. Send it only after the release is
 
 | Field | Value |
 |---|---|
-| Project name | NSMBWnx Setup |
+| Project name | NSMBWnx |
 | Category | Game ports |
 | Source system | Wii |
 | Release stage | Beta |
@@ -19,4 +19,4 @@ Needs an account and is reviewed by an editor. Send it only after the release is
 
 Description:
 
-> Helper app for NSMBWnx, an unofficial port of New Super Mario Bros. Wii. It contains no game code or files. You build the port on a PC from your own copy of the USA disc (SMNE01, revision 1), using the tool in the repository. This app shows those steps with a QR code, checks that the port and its files were copied correctly, tells you when a new version is out, and starts the game. It updates itself from GitHub after checking the SHA-256.
+> NSMBWnx is an unofficial native port of New Super Mario Bros. Wii. This download contains no game code or files: you build the game part on a PC from your own copy of the USA disc (SMNE01, revision 1), using the tool in the repository. The app shows those steps with a QR code, checks that everything was copied correctly and starts the game. It updates itself from GitHub after checking the SHA-256, and tells you when there are improvements to the game that need building again on the PC.

@@ -8,7 +8,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 set(NSMBW_EXPORT_DIR "" CACHE PATH "carpeta export/ (código generado)")
 set(NWII_RUNTIME_DIR "" CACHE PATH "carpeta nWiiRuntime/")
-# La versión sale siempre del archivo VERSION del repositorio: NSMBWnx Setup la compara con la publicada.
+# La versión sale siempre de VERSION_GAME (la última en la que cambió la parte del juego): la app avisa si hay una más nueva.
 set(NSMBWNX_NAME "NSMBWnx" CACHE STRING "")
 set(NSMBWNX_AUTHOR "leleletus" CACHE STRING "")
 
@@ -29,7 +29,7 @@ target_link_libraries(nsmbw PRIVATE nwiiruntime)
 # El código generado usa _setjmp/_longjmp de glibc; en newlib son equivalentes.
 target_compile_definitions(nsmbw PRIVATE _setjmp=setjmp _longjmp=longjmp)
 
-file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/../../../../VERSION NSMBWNX_VERSION LIMIT_COUNT 1)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../../../../VERSION)
+file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/../../../../VERSION_GAME NSMBWNX_VERSION LIMIT_COUNT 1)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../../../../VERSION_GAME)
 nx_generate_nacp(nsmbw.nacp NAME "${NSMBWNX_NAME}" AUTHOR "${NSMBWNX_AUTHOR}" VERSION "${NSMBWNX_VERSION}")
 nx_create_nro(nsmbw NACP nsmbw.nacp)

@@ -28,12 +28,7 @@ target_include_directories(nwiiruntime PRIVATE ${_dkp}/portlibs/switch2/include)
 target_include_directories(glad PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../compat)
 
 set(_nx_platform ${NWII_RUNTIME_DIR}/src/platform/switch/switch_platform.cpp)
-target_sources(nwiiruntime PRIVATE ${NWII_RUNTIME_DIR}/src/platform/switch/switch_input.cpp ${_nx_platform}
-    ${NWII_RUNTIME_DIR}/src/platform/switch/update_check.cpp)
-file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/../../VERSION _nx_version LIMIT_COUNT 1)
-set_source_files_properties(${NWII_RUNTIME_DIR}/src/platform/switch/update_check.cpp TARGET_DIRECTORY nwiiruntime
-    PROPERTIES COMPILE_DEFINITIONS "NSMBWNX_VERSION=\"${_nx_version}\"" INCLUDE_DIRECTORIES ${_dkp}/portlibs/switch/include)
-target_link_libraries(nwiiruntime PUBLIC ${_dkp}/portlibs/switch/lib/libcurl.a ${_dkp}/portlibs/switch/lib/libz.a)
+target_sources(nwiiruntime PRIVATE ${NWII_RUNTIME_DIR}/src/platform/switch/switch_input.cpp ${_nx_platform})
 set(NSMBW_GAME_DOL "" CACHE FILEPATH "the user's main.dol: the NRO only accepts that revision")
 if(EXISTS "${NSMBW_GAME_DOL}")
   file(SHA256 "${NSMBW_GAME_DOL}" _nx_dol_sha256)

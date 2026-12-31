@@ -9,7 +9,8 @@ Bros. Wii para Nintendo Switch) a partir de TU PROPIA copia del juego.
 
 Resultado (lo que el NRO busca en la SD, junto a sí mismo):
 
-    switch/NSMBWnx/NSMBWnx.nro        el port (no lo genera esta herramienta)
+    switch/NSMBWnx/NSMBWnx.nro        la app que se abre (no la genera esta herramienta)
+    switch/NSMBWnx/NSMBWnx.game       el juego traducido (lo genera construir_nro)
     switch/NSMBWnx/data/sys/          main.dol, boot.bin, bi2.bin, fst.bin, apploader.img
     switch/NSMBWnx/data/files/        los archivos del disco (los que lista fst.bin)
     switch/NSMBWnx/config.toml        ajustes (solo si no existe; el NRO también lo crea)
@@ -66,7 +67,8 @@ SHA256_MAIN_DOL = "42014a070cdecdcfb9a0cde45b3a4f07eed6036b1fb09ec940567f8953c6b
 TAM_MAIN_DOL = 3491808
 
 CARPETA_SD = ("switch", "NSMBWnx")  # sdmc:/switch/NSMBWnx/
-NOMBRE_NRO = "NSMBWnx.nro"
+NOMBRE_NRO = "NSMBWnx.nro"    # la app que se abre: sin nada del juego
+NOMBRE_JUEGO = "NSMBWnx.game"  # el programa del juego, traducido en el PC de cada persona
 # Archivos de sys/ que lee el port (loader.cpp y virtual_disc.cpp).
 ARCHIVOS_SYS = ("main.dol", "boot.bin", "bi2.bin", "fst.bin", "apploader.img")
 ARCHIVOS_SYS_OBLIGATORIOS = ("main.dol", "boot.bin", "fst.bin")
@@ -606,12 +608,12 @@ def preparar(origen_juego, raiz_nsmbwnx, lista, comprobar=False, nro=None, silen
         else:
             pendientes.append((rel, tam))
     total = sum(t for _, t in pendientes)
-    nro_copiar = False
-    if nro:
-        total_nro = tamano(nro)
-        if not mismo_archivo(nro, raiz_nsmbwnx / NOMBRE_NRO, total_nro, comprobar):
-            nro_copiar = True
-            total += total_nro
+    port = []
+    for origen in [nro, nro.with_name(NOMBRE_JUEGO)] if nro else []:
+        nombre = NOMBRE_NRO if origen == nro else NOMBRE_JUEGO
+        if es_archivo(origen) and not mismo_archivo(origen, raiz_nsmbwnx / nombre, tamano(origen), comprobar):
+            port.append((origen, nombre))
+            total += tamano(origen)
     libre = espacio_libre(raiz_nsmbwnx)
     if libre is not None and total > libre:
         raise ErrorUsuario(T("Not enough space: %s are needed and %s are free at the destination.",
@@ -628,13 +630,15 @@ def preparar(origen_juego, raiz_nsmbwnx, lista, comprobar=False, nro=None, silen
         prog.nombre = rel
         sha = copiar_archivo(origen_juego / rel, data / rel, prog)
         copiados.append((rel, tam, sha))
-    if nro and nro_copiar:
-        prog.nombre = NOMBRE_NRO
-        sha_nro = copiar_archivo(nro, raiz_nsmbwnx / NOMBRE_NRO, prog)
+    sha_port = []
+    for origen, nombre in port:
+        prog.nombre = nombre
+        sha_port.append((nombre, copiar_archivo(origen, raiz_nsmbwnx / nombre, prog)))
     prog.fin()
-    if nro and nro_copiar and sha256_de(raiz_nsmbwnx / NOMBRE_NRO) != sha_nro:
-        raise ErrorUsuario(T("The copied NRO does not match the original (card full or damaged?).",
-                             "El NRO copiado no coincide con el original (¿tarjeta llena o dañada?)."))
+    for nombre, sha in sha_port:
+        if sha256_de(raiz_nsmbwnx / nombre) != sha:
+            raise ErrorUsuario(T("The copied %s does not match the original (card full or damaged?).",
+                                 "El %s copiado no coincide con el original (¿tarjeta llena o dañada?).") % nombre)
 
     # Verificación: tamaño de todo y SHA-256 de lo copiado (releído del destino).
     vprog = Progreso(sum(t for _, t, _ in copiados), T("Verifying", "Verificando"), silencioso)
@@ -710,9 +714,9 @@ def principal(argv=None):
     ap.add_argument("--sd", help=T("copy straight to the SD card (drive letter such as E: or path of the mounted "
                                    "card)",
                                    "copiar directamente a la SD (letra como E: o ruta de la tarjeta montada)"))
-    ap.add_argument("--nro", help=T("path to NSMBWnx.nro to copy it too (otherwise it is searched next to this "
+    ap.add_argument("--nro", help=T("path to NSMBWnx.nro to copy it too, with the NSMBWnx.game beside it (otherwise it is searched next to this "
                                     "tool)",
-                                    "ruta de NSMBWnx.nro para copiarlo también (si no, se busca junto a esta "
+                                    "ruta de NSMBWnx.nro para copiarlo también, con el NSMBWnx.game que esté a su lado (si no, se busca junto a esta "
                                     "herramienta)"))
     ap.add_argument("--herramienta", help=T("path to wit(.exe) or DolphinTool(.exe) if it is not found "
                                             "automatically",
@@ -806,7 +810,7 @@ def principal(argv=None):
                 "Aviso: tienes partidas de una versión anterior en %s.\n"
                 "  Si quieres seguir con ellas, copia el CONTENIDO de esa carpeta dentro de %s antes de jugar.")
               % (sd / "nsmbw" / "nand", raiz / "save"))
-    tiene_nro = existe(raiz / NOMBRE_NRO)
+    faltan = [n for n in (NOMBRE_NRO, NOMBRE_JUEGO) if not existe(raiz / n)]
     print()
     if a.sd:
         print(T("The SD card is ready at %s", "La SD ya está lista en %s") % raiz)
@@ -818,9 +822,9 @@ def principal(argv=None):
         print("    %s" % base)
         print(T("  The SD card must end up with  switch/NSMBWnx/data/sys/main.dol",
                 "  En la SD debe quedar  switch/NSMBWnx/data/sys/main.dol"))
-    if not tiene_nro:
+    if faltan:
         print(T("The port is missing: copy %s into switch/NSMBWnx/ on the SD card (or use --nro PATH).",
-                "Falta el port: copia %s dentro de switch/NSMBWnx/ en la SD (o usa --nro RUTA).") % NOMBRE_NRO)
+                "Falta el port: copia %s dentro de switch/NSMBWnx/ en la SD (o usa --nro RUTA).") % " + ".join(faltan))
     print(T("On the Switch: open the Homebrew Menu by holding R while opening a game (not from the Album) and "
             "choose NSMBWnx.",
             "En la Switch: abre el Homebrew Menu manteniendo R al abrir un juego (no desde el Álbum) y elige "
@@ -942,11 +946,12 @@ def autotest():
             nsm = sd / "switch" / "NSMBWnx"
             _escribe_arbol(nsm, {"config.toml": b"# mio", "save": {"partida.sav": b"PARTIDA"}})
             nro = t / NOMBRE_NRO
-            _escribe_arbol(t, {NOMBRE_NRO: b"NRO0" * 10})
+            _escribe_arbol(t, {NOMBRE_NRO: b"NRO0" * 10, NOMBRE_JUEGO: b"GAME" * 10})
             caso(T("--sd with --nro", "--sd con --nro"), principal([str(juego), "--sd", str(sd), "--nro", str(nro)]) == 0)
             caso(T("user's config.toml untouched", "config.toml del usuario intacto"), leer(nsm / "config.toml") == b"# mio")
             caso(T("save file untouched", "partida intacta"), leer(nsm / "save/partida.sav") == b"PARTIDA")
-            caso(T("NRO copied", "NRO copiado"), leer(nsm / NOMBRE_NRO) == b"NRO0" * 10)
+            caso(T("NRO copied", "NRO copiado"), leer(nsm / NOMBRE_NRO) == b"NRO0" * 10 and
+                 leer(nsm / NOMBRE_JUEGO) == b"GAME" * 10)
             # instalación antigua con nsmbw.toml y nand/: no se crea config.toml ni save/
             sd2 = t / "SD2"
             _escribe_arbol(sd2 / "switch" / "NSMBWnx", {"nsmbw.toml": b"#", "nand": {}})

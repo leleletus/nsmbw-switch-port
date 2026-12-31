@@ -1,4 +1,4 @@
-# construir_nro: NSMBWnx.nro from your copy of the game, with a single command
+# construir_nro: NSMBWnx from your copy of the game, with a single command
 
 `construir_nro.py` runs the whole chain of the port on your machine, starting from **your own copy** of New Super Mario
 Bros. Wii (USA, `SMNE01`, revision 1):
@@ -21,12 +21,13 @@ python3 construir_nro.py --juego <carpeta|juego.iso|juego.wbfs> --trabajo <carpe
 `--lang es` switches to Spanish, which is also chosen automatically when `LC_ALL` / `LC_MESSAGES` / `LANG` starts with
 `es` (`--lang en` forces English). Output from the port's passes and build scripts in the logs is still in Spanish.)
 
-When it finishes it says where `NSMBWnx.nro` (with its SHA-256) and the SD card folder are:
+When it finishes it says where `NSMBWnx.game` (with its SHA-256) and the SD card folder are:
 
 ```
-<trabajo>/salida/NSMBWnx.nro            the port
-<trabajo>/salida/NSMBWnx.elf            the same, with symbols (for debugging)
-<trabajo>/salida/sd/switch/NSMBWnx/     copy this folder to the SD card (NRO + data/ with the game files)
+<trabajo>/salida/NSMBWnx.nro            the app you open on the console (nothing from the game)
+<trabajo>/salida/NSMBWnx.game           the translated game: only for you, do not share it
+<trabajo>/salida/NSMBWnx.elf            the game, with symbols (for debugging)
+<trabajo>/salida/sd/switch/NSMBWnx/     copy this folder to the SD card (app, game and data/ with the game files)
 <trabajo>/registros/<etapa>.log         everything each stage did
 ```
 
@@ -35,7 +36,7 @@ When it finishes it says where `NSMBWnx.nro` (with its SHA-256) and the SD card 
 | | Linux (native) | Windows | 
 |---|---|---|
 | Python | 3.7 or newer | 3.7 or newer (only to launch; the build runs inside Docker) |
-| devkitPro | `devkitA64`, `libnx` and the portlibs `switch-sdl2`, `switch-mesa`, `switch-glm`, `deko3d` (`sudo dkp-pacman -S switch-dev switch-sdl2 switch-mesa switch-glm deko3d`), with `DEVKITPRO` exported | `--docker` (official image `devkitpro/devkita64` + Docker Desktop with WSL2) |
+| devkitPro | `devkitA64`, `libnx` and the portlibs `switch-sdl2`, `switch-mesa`, `switch-glm`, `switch-curl`, `deko3d` (`sudo dkp-pacman -S switch-dev switch-sdl2 switch-mesa switch-glm switch-curl deko3d`), with `DEVKITPRO` exported | `--docker` (official image `devkitpro/devkita64` + Docker Desktop with WSL2) |
 | Other | `git`, `cmake` ≥ 3.20, `ninja`, a C++ compiler for the PC (`g++`), `xz` | Docker Desktop. To read `.iso`/`.wbfs`: `wit` or `DolphinTool` (or extract the disc first with Dolphin) |
 | Disk | ~3 GB free in `--trabajo` (measured below) + ~2 GB for the Docker image if you use it | same |
 | RAM | 8 GB (with `--jobs 4`); `main_output.cpp` alone asks for ~3.5 GB | same (assign RAM to WSL2) |

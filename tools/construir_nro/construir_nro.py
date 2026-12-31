@@ -15,7 +15,7 @@ Etapas (cada una se salta si ya está hecha y sus entradas no cambiaron; registr
   5 uamlib        compila uamlib (compilador de shaders de deko3d, devkitPro/uam + parches del port)
   6 vista         árbol de fuentes para compilar (export + runtime) con «#line» a las rutas originales (PGO)
   7 compilar      CMake + ninja con devkitA64/libnx; enlace con el agua nativa y (con PGO) pares + orden L
-  8 sd            NSMBWnx.nro + carpeta de datos de la SD (preparar_sd.py)
+  8 sd            NSMBWnx.nro (la app) + NSMBWnx.game (el juego traducido) + datos: la carpeta de la SD (preparar_sd.py)
 
 Nada del juego viene con esta herramienta: todo lo que sale del juego se genera en <trabajo>.
 Ver LEEME.md.
@@ -982,11 +982,11 @@ def etapa_compilar(o):
     orden = pgo or a.orden
     clave = sha256_texto("|".join([VERSION_HERRAMIENTA, o.info("vista")["clave"], uam["clave"], str(pgo), str(orden),
                                    str(a.sin_comprobar_dol),
-                                   huella_arbol(COMPILACION), sha256_archivo(AQUI.parent.parent / "VERSION"), version_gcc(dkp), str(dkp), o.info("juego")["main_dol_sha256"]]))
+                                   huella_arbol(COMPILACION), sha256_archivo(AQUI.parent.parent / "VERSION_GAME"), version_gcc(dkp), str(dkp), o.info("juego")["main_dol_sha256"]]))
     sal = o.t / "salida"
     d = o.hecha("compilar", clave)
-    if d and (sal / "NSMBWnx.nro").exists():
-        o.dice(T("already done: %s", "ya hecha: %s") % (sal / "NSMBWnx.nro"))
+    if d and (sal / "NSMBWnx.game").exists():
+        o.dice(T("already done: %s", "ya hecha: %s") % (sal / "NSMBWnx.game"))
         return
     o.abrir("compilar")
     try:
@@ -1160,12 +1160,12 @@ def etapa_compilar(o):
             raise Fallo(T("the ELF does not have the native water ([WAGUA])",
                           "el ELF no tiene el agua nativa ([WAGUA])"))
         sal.mkdir(exist_ok=True)
-        shutil.copy2(b / "nsmbw.nro", sal / "NSMBWnx.nro")
+        shutil.copy2(b / "nsmbw.nro", sal / "NSMBWnx.game")
         shutil.copy2(b / "nsmbw.elf", sal / "NSMBWnx.elf")
         size = o.salida_de([herramienta_dkp(dkp, "size"), str(b / "nsmbw.elf")])
         o.escribe(size)
-        o.marca("compilar", clave, pgo=pgo, pgo_motivo=porque, orden=orden, nro=str(sal / "NSMBWnx.nro"),
-                nro_sha256=sha256_archivo(sal / "NSMBWnx.nro"), elf_sha256=sha256_archivo(sal / "NSMBWnx.elf"),
+        o.marca("compilar", clave, pgo=pgo, pgo_motivo=porque, orden=orden, nro=str(sal / "NSMBWnx.game"),
+                nro_sha256=sha256_archivo(sal / "NSMBWnx.game"), elf_sha256=sha256_archivo(sal / "NSMBWnx.elf"),
                 fastmem=fm_linea, gcc=version_gcc(dkp), minutos=round((time.time() - t0) / 60, 1))
     finally:
         o.cerrar()
@@ -1173,21 +1173,34 @@ def etapa_compilar(o):
 
 # ------------------------------------------------------------------------------------------- 8 sd
 
+def construir_app(o, dkp):
+    """NSMBWnx.nro: la app que se abre en la consola (setup_app/, sin nada del juego). Tarda unos segundos."""
+    app = AQUI.parent.parent / "setup_app"
+    fuera = o.t / "salida" / "NSMBWnx"
+    o.dice(T("building the app NSMBWnx.nro…", "construyendo la app NSMBWnx.nro…"))
+    o.corre(["make", "-B", "-C", str(app), "OUT=%s" % fuera], env={"DEVKITPRO": str(dkp)}, nombre="setup_app")
+    for sobra in (".elf", ".nacp"):
+        fuera.with_suffix(sobra).unlink(missing_ok=True)
+    return fuera.with_suffix(".nro")
+
+
 def etapa_sd(o):
     comp = o.info("compilar")
     juego = o.info("juego")["juego"]
     sal = o.t / "salida"
-    clave = sha256_texto("|".join([VERSION_HERRAMIENTA, comp["nro_sha256"], o.info("juego")["clave"]]))
+    clave = sha256_texto("|".join([VERSION_HERRAMIENTA, comp["nro_sha256"], o.info("juego")["clave"],
+                                   huella_arbol(AQUI.parent.parent / "setup_app" / "src"), sha256_archivo(AQUI.parent.parent / "VERSION")]))
     d = o.hecha("sd", clave)
     if d and (sal / "sd").exists():
         o.dice(T("already done: %s", "ya hecha: %s") % (sal / "sd"))
         return
     o.abrir("sd")
     try:
+        app = construir_app(o, devkitpro())
         _, ps = cargar_preparar_sd()
-        o.dice(T("preparing the SD card folder (copy of the game data + the NRO)…",
-                 "preparando la carpeta de la SD (copia de los datos del juego + el NRO)…"))
-        o.corre([sys.executable, str(ps), juego, "--salida", str(sal / "sd"), "--nro", str(sal / "NSMBWnx.nro"),
+        o.dice(T("preparing the SD card folder (copy of the game data + the port)…",
+                 "preparando la carpeta de la SD (copia de los datos del juego + el port)…"))
+        o.corre([sys.executable, str(ps), juego, "--salida", str(sal / "sd"), "--nro", str(app),
                  "--lang", IDIOMA],
                 nombre="preparar_sd.py")
         o.marca("sd", clave, sd=str(sal / "sd"))

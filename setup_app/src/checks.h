@@ -11,6 +11,7 @@ typedef struct {
     int files_total;    /* listed in fst.bin */
     int files_bad;      /* missing or with another size */
     char first_bad[160];
+    int playable;       /* only files the game may never ask for are bad, or files changed on purpose */
 } data_report;
 
 /* Version written in the .nro (NACP). 0 = ok, -1 = no file, -2 = not a complete .nro. */

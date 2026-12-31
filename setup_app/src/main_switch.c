@@ -1,4 +1,4 @@
-/* NSMBWnx Setup on Switch 1 (libnx) and Switch 2 (libounce): window, buttons, fonts and starting the game. */
+/* The app NSMBWnx on Switch 1 (libnx) and Switch 2 (libounce): window, buttons, fonts and starting the game. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,7 +12,7 @@
 #ifndef API_BASE
 #define API_BASE NULL /* GitHub; test builds use a server on the PC: make API=http://... */
 #endif
-#define SKIP_FILE "sdmc:/switch/NSMBWnx-Setup.cfg"
+#define SKIP_FILE PORT_DIR "/app.cfg"
 
 /* Without a heap given by the homebrew menu (emulators), libnx would take all the memory. */
 size_t __nx_heap_size = 64u << 20;
@@ -65,7 +65,8 @@ int main(int argc, char **argv) {
 
     int net = online();
     if (net) net = R_SUCCEEDED(socketInitializeDefault());
-    app_config cfg = {PORT_DIR, self, SKIP_FILE, APP_VERSION, API_BASE, spanish(), net};
+    app_config cfg = {PORT_DIR, self, SKIP_FILE, APP_VERSION, GAME_VERSION, API_BASE, spanish(), net};
+    mkdir(PORT_DIR, 0777); /* does nothing when it is there */
     app_start(&cfg);
 
     while (appletMainLoop() && result == APP_RUN) {
@@ -97,10 +98,6 @@ int main(int argc, char **argv) {
     framebufferClose(&fb);
     free(canvas);
     plExit();
-    if (result == APP_LAUNCH && envHasNextLoad()) {
-        static char args[600];
-        snprintf(args, sizeof(args), "%s%s", app_port_nro(), app_port_knows_checked() ? " --checked" : "");
-        envSetNextLoad(app_port_nro(), args);
-    }
+    if (result == APP_LAUNCH && envHasNextLoad()) envSetNextLoad(app_next(), app_next());
     return 0;
 }

@@ -22,7 +22,8 @@ Fixed after the first console tests:
 2. Build the toolchain image: `git clone https://github.com/ouncebrew/ounce-devkit && podman build -t ounce-devkit ounce-devkit`
 3. `switch2/build.sh <work folder of construir_nro> <your SMNE01 folder>`
 
-Copy the result to the SD card as `/switch/NSMBWnx/NSMBWnx.nro`, next to `data/sys` and `data/files`.
+Copy the result to the SD card as `/switch/NSMBWnx/NSMBWnx.game`, next to `data/sys` and `data/files`, together with the app for
+Switch 2 (`NSMBWnx-Switch2.nro` from the releases or from [`setup_app/`](../setup_app/README.md)) as `/switch/NSMBWnx/NSMBWnx.nro`.
 
 ## Notes
 

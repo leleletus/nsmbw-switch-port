@@ -43,12 +43,13 @@ warns if the disc is not the right revision.
 
 ```
 SD:/switch/NSMBWnx/
-├── NSMBWnx.nro      ← nsmbw/build/nsmbw.nro renamed
+├── NSMBWnx.nro      ← the app you open (setup_app/: make)
+├── NSMBWnx.game     ← nsmbw/build/nsmbw.nro renamed
 ├── cache/shadercache.bin  ← (R8, recommended) shipped shader cache: switch/NSMBWnx/cache/
 └── data/            ← sys/ and files/ of the extracted disc
 ```
 
-`config.toml`, `save/`, `cache/` and `logs/` are created by the `.nro`. The cache in `cache/` is the one in
+`config.toml`, `save/`, `cache/` and `logs/` are created by the game. The cache in `cache/` is the one in
 `r8/shaders/cache_switch/shadercache.bin` (201 programs, sources only): without it each new shader is compiled
 while playing (~20-50 ms with the separable programs of R8; ~2 s with the linked ones of r7b). If the console already
 has its own cache, merge them with `python3 -I r8/shaders/tools/nsc2.py merge <salida> <una> <otra>` (output, first, second). To test with logs, add `debug.toml`
@@ -60,9 +61,9 @@ Copy over MTP (DBI → "MTP Responder") from Linux with KDE:
 
 ```fish
 kioclient copy --noninteractive switch/NSMBWnx "mtp:/DBI MTP Responder/1: SD Card/switch/"
-# only the .nro after rebuilding:
-kioclient remove "mtp:/DBI MTP Responder/1: SD Card/switch/NSMBWnx/NSMBWnx.nro"
-kioclient copy --noninteractive switch/NSMBWnx/NSMBWnx.nro "mtp:/DBI MTP Responder/1: SD Card/switch/NSMBWnx/"
+# only the game after rebuilding:
+kioclient remove "mtp:/DBI MTP Responder/1: SD Card/switch/NSMBWnx/NSMBWnx.game"
+kioclient copy --noninteractive switch/NSMBWnx/NSMBWnx.game "mtp:/DBI MTP Responder/1: SD Card/switch/NSMBWnx/"
 ```
 
 ### Where it looks for its files

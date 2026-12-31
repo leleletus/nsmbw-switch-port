@@ -5,7 +5,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
-#include "../disc_files.h" /* beside the kit folder */
+#include "disc_files.h"
 #include "lnx_sha256.h"
 
 /* main.dol of SMNE01 revision 1, as in tools/preparar_sd: the port only works with this one */
@@ -83,6 +83,10 @@ void check_data(const char *data, data_report *r, volatile int *cancel) {
     r->files_bad = disc.missing + disc.other_size;
     snprintf(r->first_bad, sizeof(r->first_bad), "%s", disc.first);
     snprintf(path, sizeof(path), "%s/sys/boot.bin", data);
-    if (stat(path, &st) != 0 && !r->files_bad++) snprintf(r->first_bad, sizeof(r->first_bad), "sys/boot.bin");
+    r->playable = disc.listed;
+    if (stat(path, &st) != 0) {
+        r->playable = 0;
+        if (!r->files_bad++) snprintf(r->first_bad, sizeof(r->first_bad), "sys/boot.bin");
+    }
     r->state = r->files_bad ? DATA_INCOMPLETE : DATA_OK;
 }

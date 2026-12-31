@@ -1,10 +1,11 @@
-# NSMBWnx Setup.  make = Switch 1 (devkitA64 + libnx + switch-curl)   make pc = test program for Linux
-# Switch 2: DEVKITPRO=<libounce overlay> make OUT=NSMBWnx-Setup-Switch2   (see README.md)
+# NSMBWnx.nro, the app people open: nothing from the game in it.  make = Switch 1 (devkitA64 + libnx + switch-curl)   make pc = test program for Linux
+# Switch 2: DEVKITPRO=<libounce overlay> make OUT=NSMBWnx-Switch2   (see README.md)
 VERSION ?= $(shell cat ../VERSION)
 KITDIR := ../runtime/nWiiRuntime/src/platform/switch/kit
-OUT ?= NSMBWnx-Setup
+GAME_VERSION := $(shell cat ../VERSION_GAME)
+OUT ?= NSMBWnx-Switch1
 SRC := src/app.c src/checks.c
-KIT := $(wildcard $(KITDIR)/*.h) $(KITDIR)/../disc_files.h ../VERSION src/app.h src/checks.h
+KIT := $(wildcard $(KITDIR)/*.h) ../VERSION ../VERSION_GAME src/app.h src/checks.h src/disc_files.h
 WARN := -Wall -Wextra -Wno-missing-field-initializers
 
 ifneq ($(MAKECMDGOALS),pc)
@@ -21,11 +22,11 @@ TESTDEF := $(if $(TEST),-DSETUP_TEST=$(TEST)) $(if $(TESTREPO),-DREPO='"$(TESTRE
 endif
 
 $(OUT).nro: $(OUT).elf icon.jpg
-	$(DEVKITPRO)/tools/bin/nacptool --create "NSMBWnx Setup" "leleletus" "$(VERSION)" $(OUT).nacp
+	$(DEVKITPRO)/tools/bin/nacptool --create "NSMBWnx" "leleletus" "$(VERSION)" $(OUT).nacp
 	$(DEVKITPRO)/tools/bin/elf2nro $< $@ --icon=icon.jpg --nacp=$(OUT).nacp
 
 $(OUT).elf: $(SRC) src/main_switch.c $(KIT) Makefile
-	$(P)gcc $(ARCH) -O2 -ffunction-sections $(WARN) -D__SWITCH__ $(TESTDEF) -DAPP_VERSION='"$(VERSION)"' -I$(KITDIR) -I$(NX)/include -I$(PORTLIBS)/include \
+	$(P)gcc $(ARCH) -O2 -ffunction-sections $(WARN) -D__SWITCH__ $(TESTDEF) -DAPP_VERSION='"$(VERSION)"' -DGAME_VERSION='"$(GAME_VERSION)"' -I$(KITDIR) -I$(NX)/include -I$(PORTLIBS)/include \
 	  $(SRC) src/main_switch.c -o $@ -specs=$(NX)/switch.specs -Wl,--gc-sections -L$(PORTLIBS)/lib -L$(NX)/lib \
 	  $$($(PORTLIBS)/bin/aarch64-none-elf-pkg-config --static --libs libcurl 2>/dev/null || echo -lcurl -lz) -lnx -lm
 

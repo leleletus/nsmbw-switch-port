@@ -22,6 +22,7 @@ pc_build*/
 **/bin/
 **/nx/
 *.nro
+*.game
 *.elf
 *.nso
 *.nsp
