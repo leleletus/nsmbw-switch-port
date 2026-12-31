@@ -72,8 +72,8 @@ cada efecto.
 | Sacudir (giro, levantar objetos) | R o ZR, o sacudir el mando | SR, o sacudir |
 | Inclinar | Stick derecho o girar el mando como un volante | Girar el Joy-Con |
 
-Desde la 1.0.8, los textos del juego enseñan ya el botón de la Switch: **A** donde la Wii decía 2, **Y** donde decía 1, **L** en vez de
-A y **ZL** en vez de B. Los controles no han cambiado: B y X siguen valiendo igual que A e Y. Son los de un mando Pro, el modo portátil o
+Desde la 1.0.8, los textos del juego enseñan ya el botón de la Switch: **A** donde la Wii decía 2, **X** donde decía 1, **L** en vez de
+A y **ZL** en vez de B. Los controles no han cambiado: B y Y siguen valiendo igual que A y X. Son los de un mando Pro, el modo portátil o
 un par de Joy-Con; con uno suelto, mira la tabla. Los dibujos que enseñan el mando de Wii entero siguen siendo los originales.
 
 Cada mando tiene su propia vibración HD.

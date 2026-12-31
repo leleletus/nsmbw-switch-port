@@ -32,7 +32,7 @@ private:
         uint64_t offset;
         uint64_t size;
         std::string host_path;
-        bool button_font = false;  // the font with the pictures of the buttons
+        int buttons = 0;  // pictures of buttons to change: 1 = the font; more = where the loose picture of 2 starts
     };
 
     size_t read_now(uint64_t offset, uint32_t len, uint8_t* dst);

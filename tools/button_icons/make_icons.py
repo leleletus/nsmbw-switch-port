@@ -11,11 +11,12 @@ from PIL import Image, ImageDraw, ImageFont
 
 OUT = Path(__file__).resolve().parents[2] / "runtime/nWiiRuntime/src/hle/button_icons.h"
 # index in the game's picture font, button of the Wii, letter, round or shoulder button
-ICONS = [(2, "A", "L", False), (3, "B", "ZL", False), (7, "1", "Y", True), (8, "2", "A", True)]
+ICONS = [(2, "A", "L", False), (3, "B", "ZL", False), (7, "1", "X", True), (8, "2", "A", True)]
+LOOSE = ("2", "A", 40)  # the same button as a loose picture, os_2btn_00.tpl
 K = 8  # drawn 8 times larger, then reduced
 
 
-def draw(text, is_round, font):
+def draw(text, is_round, font, side=32):
     size = 32 * K
     shape = Image.new("L", (size, size))
     inner = Image.new("L", (size, size))
@@ -28,7 +29,7 @@ def draw(text, is_round, font):
     icon = Image.new("L", (size, size), 16)
     icon.paste(face, mask=inner)
     ImageDraw.Draw(icon).text((size // 2, size // 2), text, font=ImageFont.truetype(font, (18 if is_round else 15) * K), fill=36, anchor="mm")
-    return icon.resize((32, 32), Image.LANCZOS), shape.resize((32, 32), Image.LANCZOS)
+    return icon.resize((side, side), Image.LANCZOS), shape.resize((side, side), Image.LANCZOS)
 
 
 def rgb5a3(grey, alpha):
@@ -53,6 +54,11 @@ def main():
         lines += ["    " + ",".join(f"0x{v:x}" for v in px[i:i + 32]) + "," for i in range(0, 1024, 32)]
         lines.append("  }},")
         preview.paste(grey.convert("RGB").resize((128, 128)), (n * 136 + 4, 4), alpha.resize((128, 128)))
+    wii, text, side = LOOSE
+    grey, alpha = draw(text, True, font, side)
+    px = [rgb5a3(g, a) for g, a in zip(grey.tobytes(), alpha.tobytes())]
+    lines += ["};", f"inline constexpr uint16_t kButtonLoose[{side} * {side}] = {{  // {wii} -> {text}"]
+    lines += ["  " + ",".join(f"0x{v:x}" for v in px[i:i + side]) + "," for i in range(0, side * side, side)]
     OUT.write_text("\n".join(lines + ["};", "}  // namespace nwii::runtime", ""]))
     if len(sys.argv) > 1:
         preview.save(sys.argv[1])
